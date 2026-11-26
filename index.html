@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>강의 스케줄러</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 상단: 제목 + 버튼 -->
+  <header class="app-header">
+    <h1 class="app-title">강의 스케줄러</h1>
+    <div class="header-actions">
+      <button type="button" class="btn" id="exportBtn" title="현재 탭의 일정을 .ics 파일로 저장합니다">구글 캘린더로 내보내기</button>
+      <button type="button" class="btn btn-primary" id="addBtn">+ 일정 추가</button>
+    </div>
+  </header>
+
+  <!-- 카테고리바 3개 -->
+  <nav class="tabs" role="tablist">
+    <button type="button" class="tab active" data-tab="all" role="tab">나의 일정</button>
+    <button type="button" class="tab" data-tab="lecture" role="tab">강의 일정</button>
+    <button type="button" class="tab" data-tab="personal" role="tab">개인 일정</button>
+  </nav>
+
+  <!-- 월 이동 -->
+  <div class="toolbar">
+    <div class="month-nav">
+      <button type="button" class="icon-btn" id="prevBtn" aria-label="이전 달">‹</button>
+      <h2 class="month-title" id="monthTitle">2026. 11</h2>
+      <button type="button" class="icon-btn" id="nextBtn" aria-label="다음 달">›</button>
+      <button type="button" class="btn btn-small" id="todayBtn">오늘</button>
+    </div>
+    <p class="hint" id="tabHint">날짜를 누르면 일정을 추가할 수 있어요. 주 오른쪽 ▼를 누르면 상세 일정이 펼쳐져요.</p>
+  </div>
+
+  <!-- 월간 메모 (달마다 따로 저장) -->
+  <section class="month-memo">
+    <label class="month-memo-label" for="monthMemo" id="monthMemoLabel">11월 메모</label>
+    <textarea id="monthMemo" rows="2" placeholder="이번 달 목표, 시험·과제 일정 등을 적어두세요"></textarea>
+  </section>
+
+  <!-- 캘린더 -->
+  <main class="calendar">
+    <div class="dow-row" id="dowRow"></div>
+    <div class="weeks" id="weeks"></div>
+  </main>
+
+  <!-- 일정 추가/수정 창 -->
+  <dialog class="modal" id="eventModal">
+    <form id="eventForm" method="dialog" novalidate>
+      <div class="modal-head">
+        <h3 id="modalTitle">일정 추가</h3>
+        <button type="button" class="icon-btn" data-close aria-label="닫기">✕</button>
+      </div>
+
+      <div class="type-switch" id="typeSwitch">
+        <label><input type="radio" name="type" value="lecture" /> 강의 일정</label>
+        <label><input type="radio" name="type" value="personal" /> 개인 일정</label>
+      </div>
+
+      <!-- 강의 입력칸 -->
+      <div class="fields" id="lectureFields">
+        <label class="field"><span>강의명 <span class="req">*</span></span>
+          <input type="text" name="name" placeholder="웹디자인 기초" />
+        </label>
+        <label class="field">강사명
+          <input type="text" name="instructor" placeholder="김민수" />
+        </label>
+        <div class="field">수업 방식
+          <div class="seg">
+            <label><input type="radio" name="mode" value="offline" checked /> 오프라인</label>
+            <label><input type="radio" name="mode" value="online" /> 온라인</label>
+          </div>
+        </div>
+        <label class="field">장소 / 수업 링크
+          <input type="text" name="place" placeholder="본관 301호 또는 줌 링크" />
+        </label>
+        <div class="row">
+          <label class="field"><span id="startDateLabel">수업 시작일</span>
+            <input type="date" name="startDate" />
+          </label>
+          <label class="field" id="endDateField">수업 종료일
+            <input type="date" name="endDate" />
+          </label>
+        </div>
+        <div class="field"><span>반복 요일 <span class="sub">(매주)</span></span>
+          <div class="days" id="dayChecks"></div>
+        </div>
+        <div class="row">
+          <label class="field">시작 시간
+            <input type="time" name="lStart" />
+          </label>
+          <label class="field">종료 시간
+            <input type="time" name="lEnd" />
+          </label>
+        </div>
+        <div class="field">강의 색깔
+          <div class="swatches" data-for="lColor"></div>
+          <input type="hidden" name="lColor" />
+        </div>
+        <label class="field">메모
+          <textarea name="lMemo" rows="2" placeholder="과제, 준비물 등"></textarea>
+        </label>
+      </div>
+
+      <!-- 개인 일정 입력칸 -->
+      <div class="fields" id="personalFields">
+        <label class="field"><span>제목 <span class="req">*</span></span>
+          <input type="text" name="title" placeholder="친구랑 점심" />
+        </label>
+        <div class="row">
+          <label class="field">날짜
+            <input type="date" name="date" />
+          </label>
+          <label class="field check-field">
+            <input type="checkbox" name="allDay" /> 하루 종일
+          </label>
+        </div>
+        <div class="row" id="pTimeRow">
+          <label class="field">시작 시간
+            <input type="time" name="pStart" />
+          </label>
+          <label class="field">종료 시간
+            <input type="time" name="pEnd" />
+          </label>
+        </div>
+        <div class="field">아이콘
+          <div class="icons" id="iconPicker"></div>
+          <input type="hidden" name="icon" />
+        </div>
+        <div class="field">색깔
+          <div class="swatches" data-for="pColor"></div>
+          <input type="hidden" name="pColor" />
+        </div>
+        <label class="field">메모
+          <textarea name="pMemo" rows="3" placeholder="자세한 내용을 적어두세요"></textarea>
+        </label>
+      </div>
+
+      <p class="form-error" id="formError" role="alert"></p>
+
+      <div class="modal-foot">
+        <div class="foot-left">
+          <button type="button" class="btn btn-miss" id="missBtn">✕ 미수강 표시</button>
+          <button type="button" class="btn btn-danger-text" id="skipBtn">이 날만 휴강(삭제)</button>
+          <button type="button" class="btn btn-danger-text" id="deleteBtn">삭제</button>
+        </div>
+        <div class="foot-right">
+          <button type="button" class="btn" id="copyBtn" title="같은 내용으로 새 일정을 만듭니다">복사</button>
+          <a class="btn" id="gcalBtn" target="_blank" rel="noopener">구글 캘린더에 추가</a>
+          <button type="button" class="btn" data-close>취소</button>
+          <button type="submit" class="btn btn-primary">저장</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 내보내기 안내 창 -->
+  <dialog class="modal modal-small" id="helpModal">
+    <div class="modal-head">
+      <h3>.ics 파일이 저장됐어요</h3>
+      <button type="button" class="icon-btn" data-close aria-label="닫기">✕</button>
+    </div>
+    <ol class="help-steps">
+      <li>컴퓨터에서 <a href="https://calendar.google.com/calendar/r/settings/export" target="_blank" rel="noopener">구글 캘린더 가져오기 화면</a>을 열어요.</li>
+      <li>'컴퓨터에서 파일 선택'을 눌러 방금 저장된 <b>.ics</b> 파일을 골라요.</li>
+      <li>일정을 넣을 캘린더를 고르고 <b>가져오기</b>를 눌러요.</li>
+    </ol>
+    <p class="hint">반복 수업은 반복 일정으로, 휴강일은 빠진 채로 들어가요. 같은 파일을 두 번 가져오면 일정이 중복될 수 있어요.</p>
+    <div class="modal-foot"><div></div><div class="foot-right"><button type="button" class="btn btn-primary" data-close>확인</button></div></div>
+  </dialog>
+
+  <!-- 주간 메모 입력 창 (휴대폰용) -->
+  <dialog class="modal modal-small" id="memoModal">
+    <div class="modal-head">
+      <h3 id="memoTitle">주간 메모</h3>
+      <button type="button" class="icon-btn" data-close aria-label="닫기">✕</button>
+    </div>
+    <div class="memo-body">
+      <textarea id="memoText" rows="6" placeholder="이번 주에 기억할 것을 적어두세요"></textarea>
+    </div>
+    <div class="modal-foot"><div></div><div class="foot-right">
+      <button type="button" class="btn" data-close>취소</button>
+      <button type="button" class="btn btn-primary" id="memoSave">저장</button>
+    </div></div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="holidays.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
