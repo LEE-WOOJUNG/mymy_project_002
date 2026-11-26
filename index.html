@@ -12,6 +12,7 @@
   <header class="app-header">
     <h1 class="app-title">강의 스케줄러</h1>
     <div class="header-actions">
+      <button type="button" class="btn" id="backupBtn" title="일정을 파일로 백업하거나 불러옵니다">백업</button>
       <button type="button" class="btn" id="exportBtn" title="현재 탭의 일정을 .ics 파일로 저장합니다">구글 캘린더로 내보내기</button>
       <button type="button" class="btn btn-primary" id="addBtn">+ 일정 추가</button>
     </div>
@@ -185,6 +186,33 @@
       <button type="button" class="btn" data-close>취소</button>
       <button type="button" class="btn btn-primary" id="memoSave">저장</button>
     </div></div>
+  </dialog>
+
+  <!-- 백업 / 불러오기 창 -->
+  <dialog class="modal modal-small" id="backupModal">
+    <div class="modal-head">
+      <h3>백업 · 불러오기</h3>
+      <button type="button" class="icon-btn" data-close aria-label="닫기">✕</button>
+    </div>
+    <div class="backup-body">
+      <p class="backup-count" id="backupCount"></p>
+      <div class="backup-group">
+        <div class="backup-label">내보내기</div>
+        <button type="button" class="btn backup-act" id="shareBackupBtn">
+          <b>📤 카톡 등으로 보내기</b><span>공유 창에서 카카오톡 → '나와의 채팅'을 고르세요</span>
+        </button>
+        <button type="button" class="btn backup-act" id="saveBackupBtn">
+          <b>💾 파일로 저장</b><span>이 기기에 백업 파일(.json)을 저장해요</span>
+        </button>
+      </div>
+      <div class="backup-group">
+        <div class="backup-label">가져오기</div>
+        <button type="button" class="btn backup-act" id="importBtn">
+          <b>📂 백업 파일 불러오기</b><span>지금 일정이 백업 파일 내용으로 바뀌어요</span>
+        </button>
+        <input type="file" id="importFile" hidden />
+      </div>
+    </div>
   </dialog>
 
   <div class="toast" id="toast" role="status"></div>

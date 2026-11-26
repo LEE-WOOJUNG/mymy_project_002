@@ -640,6 +640,70 @@ function exportIcs() {
   $('#helpModal').showModal();
 }
 
+/* ---------- 백업 / 불러오기 ----------
+   다른 기기(폰 ↔ 컴퓨터)로 일정을 옮기거나, 데이터가 지워질 때를 대비해 파일로 보관 */
+function countText(d) {
+  const memos = Object.keys(d.weekMemos || {}).length + Object.keys(d.monthMemos || {}).length;
+  return `강의 ${d.lectures.length}개 · 개인 일정 ${d.personals.length}개 · 메모 ${memos}개`;
+}
+function backupFile() {
+  const json = JSON.stringify({ app: 'lectureScheduler', version: 1, savedAt: new Date().toISOString(), data }, null, 2);
+  return new File([json], `강의스케줄러_백업_${compactDate(todayYmd())}.json`, { type: 'application/json' });
+}
+function downloadFile(file) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function openBackup() {
+  $('#backupCount').textContent = `지금 저장된 일정: ${countText(data)}`;
+  $('#backupModal').showModal();
+}
+// 카톡 등으로 보내기: 폰의 '공유' 창을 열어요 (카카오톡 → 나와의 채팅)
+async function shareBackup() {
+  const file = backupFile();
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: '강의 스케줄러 백업' });
+      $('#backupModal').close();
+    } catch (err) {
+      if (err.name !== 'AbortError') toast('공유하지 못했어요. 파일로 저장을 이용해 주세요');
+    }
+  } else {
+    // 공유 기능이 없는 브라우저(주로 PC)는 파일로 저장
+    downloadFile(file);
+    toast('이 브라우저는 공유가 안 돼서 파일로 저장했어요');
+  }
+}
+function saveBackup() {
+  downloadFile(backupFile());
+  toast('백업 파일을 저장했어요');
+}
+async function importBackup(file) {
+  let incoming;
+  try {
+    const parsed = JSON.parse(await file.text());
+    incoming = parsed && parsed.app === 'lectureScheduler' ? parsed.data : parsed;
+    if (!incoming || !Array.isArray(incoming.lectures) || !Array.isArray(incoming.personals)) throw new Error('형식');
+  } catch (e) {
+    alert('강의 스케줄러 백업 파일이 아니에요. 다른 파일을 골라 주세요.');
+    return;
+  }
+  const ok = confirm(
+    `백업 파일: ${countText(incoming)}\n지금 일정: ${countText(data)}\n\n` +
+    '지금 일정이 모두 백업 파일 내용으로 바뀌어요. 불러올까요?');
+  if (!ok) return;
+  localStorage.setItem(STORE_KEY, JSON.stringify(incoming));
+  data = loadData(); // 빠진 칸(메모 등)을 채우고 다시 읽기
+  $('#backupModal').close();
+  render();
+  toast('백업을 불러왔어요');
+}
+
 /* ---------- 알림 ---------- */
 let toastTimer;
 function toast(msg) {
@@ -677,6 +741,15 @@ $('#addBtn').addEventListener('click', () => {
   openNew(inView ? todayYmd() : toYmd(new Date(view.year, view.month, 1)));
 });
 $('#exportBtn').addEventListener('click', exportIcs);
+$('#backupBtn').addEventListener('click', openBackup);
+$('#shareBackupBtn').addEventListener('click', shareBackup);
+$('#saveBackupBtn').addEventListener('click', saveBackup);
+$('#importBtn').addEventListener('click', () => $('#importFile').click());
+$('#importFile').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  e.target.value = ''; // 같은 파일을 다시 골라도 동작하게
+  if (file) importBackup(file);
+});
 
 $('#weeks').addEventListener('click', (e) => {
   // '+n개 더보기'를 누르면 그 주를 펼침
