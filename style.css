@@ -465,21 +465,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg-soft);
   font-size: 12px; font-weight: 600; color: var(--text-sub);
 }
-.month-memo textarea {
-  flex: 1; min-width: 0;
-  min-height: 44px;
-  padding: 6px 10px;
-  border: none; outline: none; resize: vertical;
-  background: transparent;
-  font-size: 13px; line-height: 1.5; color: var(--text);
-}
-.month-memo textarea::placeholder { color: var(--text-muted); }
-.month-memo:focus-within { border-color: var(--sat); box-shadow: 0 0 0 2px #b5d4f4; }
-.month-memo:focus-within textarea { background: #fff; }
 @media (max-width: 640px) {
   .month-memo { margin: 0 6px 8px; }
   .month-memo-label { width: 56px; padding: 0 4px; font-size: 11px; }
-  .month-memo textarea { font-size: 12px; padding: 6px 8px; }
 }
 
 /* ---------- 빠른 메모 (개인 일정 탭) ---------- */
@@ -511,3 +499,48 @@ button, input, textarea, select { font: inherit; color: inherit; }
 }
 .backup-act b { font-size: 14px; font-weight: 600; }
 .backup-act span { font-size: 12px; color: var(--text-sub); font-weight: 400; }
+
+/* 월간 메모: 한 줄 메모 목록 (가로 2개씩) */
+.mm-body { flex: 1; min-width: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.mm-top, .mm-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.mm-top input, .mm-edit {
+  min-width: 0; height: 30px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: #fff; font: inherit; font-size: 13px; color: var(--text); outline: none;
+}
+.mm-top input:focus, .mm-edit:focus { border-color: var(--sat); box-shadow: 0 0 0 2px #b5d4f4; }
+.mm-top input::placeholder { color: var(--text-muted); }
+.mm-toggle { justify-self: end; align-self: center; }
+.mm-toggle[hidden] { display: none; }
+.mm-list { margin: 0; padding: 0; list-style: none; }
+.mm-list:empty { display: none; }
+.mm-item {
+  display: flex; align-items: center; gap: 4px; min-width: 0; height: 30px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: #fff; font-size: 13px;
+}
+.mm-item::before { content: '•'; color: var(--text-muted); }
+.mm-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+.mm-item .mm-edit { flex: 1; height: 26px; border-color: var(--sat); }
+.mm-del {
+  flex: none; width: 22px; height: 22px; border: none; border-radius: 4px;
+  background: none; color: var(--text-muted); font-size: 11px; cursor: pointer;
+}
+.mm-del:hover { background: var(--bg-soft); color: var(--danger); }
+@media (max-width: 640px) {
+  .mm-body { padding: 6px; gap: 4px; }
+  .mm-top, .mm-list { gap: 4px; }
+  .mm-top input, .mm-item { font-size: 12px; padding-left: 8px; }
+}
+
+/* 개인 일정 종료 시간 '없음' */
+.end-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.end-none { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 400; color: var(--text-sub); cursor: pointer; }
+.field input[name="pEnd"][hidden] { display: none; }
+.end-none-text {
+  display: flex; align-items: center; height: 36px; padding: 0 10px;
+  border: 1px dashed var(--line-strong); border-radius: var(--radius);
+  font-size: 12px; color: var(--text-muted);
+}
+.end-none-text[hidden] { display: none; }

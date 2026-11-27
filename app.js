@@ -23,7 +23,14 @@ function loadData() {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY));
     if (saved && Array.isArray(saved.lectures) && Array.isArray(saved.personals)) {
       saved.weekMemos = saved.weekMemos || {};   // 주간 메모 { '주 시작일(일요일)': '메모' }
-      saved.monthMemos = saved.monthMemos || {}; // 월간 메모 { '2026-11': '메모' }
+      saved.monthMemos = saved.monthMemos || {}; // 월간 메모 { '2026-11': ['메모', ...] }
+      // 예전 방식(한 칸에 통째로 쓴 글)은 줄마다 메모 하나로 나눠서 옮김
+      for (const [k, v] of Object.entries(saved.monthMemos)) {
+        if (typeof v === 'string') {
+          const lines = v.split('\n').map((s) => s.trim()).filter(Boolean);
+          if (lines.length) saved.monthMemos[k] = lines; else delete saved.monthMemos[k];
+        }
+      }
       return saved;
     }
   } catch (e) { /* 저장된 값이 없거나 깨졌으면 새로 시작 */ }
@@ -48,6 +55,7 @@ const view = {
   year: now.getFullYear(),
   month: now.getMonth(),    // 0~11
   expanded: new Set(),      // 펼친 주의 시작일(일요일)
+  monthMemoOpen: false,     // 월간 메모를 3줄 넘게 펼쳤는지
 };
 
 /* ---------- 특정 날짜의 일정 모으기 ---------- */
@@ -90,7 +98,7 @@ function render() {
     : '날짜를 누르면 일정을 추가할 수 있어요. 주 오른쪽 ▼를 누르면 상세 일정이 펼쳐져요.';
   // 월간 메모: 보고 있는 달의 메모로 바꿔 끼움
   $('#monthMemoLabel').textContent = `${view.month + 1}월 메모`;
-  $('#monthMemo').value = data.monthMemos[monthKey()] || '';
+  renderMonthMemo();
   renderCalendar();
 }
 const monthKey = () => `${view.year}-${pad(view.month + 1)}`;
@@ -174,14 +182,14 @@ function chipAttrs(ev, extra = '') {
 function compactChip(ev) {
   const tip = ev.kind === 'lecture'
     ? `${ev.missed ? '[미수강] ' : ''}${ev.title} (${ev.item.instructor || '강사 미정'}, ${ev.item.mode === 'online' ? '온라인' : '오프라인'}) ${ev.start}~${ev.end}`
-    : `${ev.title} ${ev.start ? ev.start + '~' + ev.end : '하루 종일'}`;
+    : `${ev.title} ${ev.start ? ev.start + (ev.end ? '~' + ev.end : '') : '하루 종일'}`;
   const lead = ev.kind === 'lecture'
     ? (ev.missed ? MISSED_MARK : `<span class="mode">${ev.item.mode === 'online' ? '온' : '오프'}</span>`) // 미수강이면 ✕가 온/오프 자리를 대신함
     : (ev.icon ? `<span class="ico">${ev.icon}</span>` : '');
   // 둘째 줄: 시간 · 강사명 (좁으면 끝부분부터 '…'로 줄어듦, 모바일은 시작 시간만)
   let sub = '';
   if (ev.start) {
-    sub = `<span class="tm">${ev.start}</span><span class="tm-end">~${ev.end}</span>`;
+    sub = `<span class="tm">${ev.start}</span>${ev.end ? `<span class="tm-end">~${ev.end}</span>` : ''}`;
     if (ev.kind === 'lecture' && ev.item.instructor) sub += `<span class="ins"> · ${esc(ev.item.instructor)}</span>`;
   } else if (ev.kind === 'lecture' && ev.item.instructor) {
     sub = `<span class="ins">${esc(ev.item.instructor)}</span>`;
@@ -196,7 +204,7 @@ function compactChip(ev) {
 //  강의: ① [온]강의명 ② 시간 ③ 강사명 ④ 장소(없으면 메모)
 //  개인: ① 아이콘 제목 ② 시간 ③~④ 메모(2줄까지)
 function detailChip(ev) {
-  const time = ev.start ? `${ev.start} ~ ${ev.end}` : '하루 종일';
+  const time = !ev.start ? '하루 종일' : ev.end ? `${ev.start} ~ ${ev.end}` : ev.start;
   let lead, line3 = '', line4 = '';
   if (ev.kind === 'lecture') {
     const L = ev.item;
@@ -292,13 +300,27 @@ function setNoRepeat(on) {
   $('#startDateLabel').textContent = on ? '수업 날짜' : '수업 시작일';
 }
 
+// 개인 일정 종료 시간 '없음': 시간 칸을 숨기고 시작 시간만 저장
+function setNoEnd(on) {
+  const f = form.elements;
+  f.pNoEnd.checked = on;
+  f.pEnd.hidden = on;
+  $('#pNoEndText').hidden = !on;
+  // '없음'을 풀었는데 칸이 비어 있으면 시작 1시간 뒤로 채워 줌
+  if (!on && !f.pEnd.value && f.pStart.value) {
+    const [h, m] = f.pStart.value.split(':').map(Number);
+    f.pEnd.value = `${pad(Math.min(h + 1, 23))}:${pad(h >= 23 ? 59 : m)}`;
+  }
+}
+
 function fillPersonal(P) {
   const f = form.elements;
   f.title.value = P.title;
   f.date.value = P.date;
   f.allDay.checked = P.allDay;
   f.pStart.value = P.startTime;
-  f.pEnd.value = P.endTime;
+  f.pEnd.value = P.endTime || '';
+  setNoEnd(!P.endTime); // 종료 시간이 없으면 '없음' 체크
   f.pMemo.value = P.memo;
   $('#pTimeRow').hidden = P.allDay;
   setIcon(P.icon);
@@ -317,7 +339,7 @@ function openNew(date) {
     startDate: ds, endDate: ds, days: [], // 기본: 반복 '없음', 종료일 = 시작일
     startTime: '10:00', endTime: '11:30', memo: '', color: nextLectureColor(),
   });
-  fillPersonal({ title: '', date: ds, allDay: false, startTime: '09:00', endTime: '10:00', memo: '', icon: '', color: COLORS[3] });
+  fillPersonal({ title: '', date: ds, allDay: false, startTime: '09:00', endTime: '', memo: '', icon: '', color: COLORS[4] }); // 기본: 종료 시간 '없음', 색은 퍼플
   setType(view.tab === 'lecture' ? 'lecture' : 'personal');
 
   $('#skipBtn').hidden = true;
@@ -418,7 +440,7 @@ function readPersonal() {
     date: f.date.value,
     allDay: f.allDay.checked,
     startTime: f.pStart.value,
-    endTime: f.pEnd.value,
+    endTime: f.pNoEnd.checked ? '' : f.pEnd.value,
     memo: f.pMemo.value.trim(),
     icon: f.icon.value,
     color: f.pColor.value,
@@ -426,8 +448,9 @@ function readPersonal() {
   if (!P.title) return [null, '제목을 입력해 주세요.'];
   if (!P.date) return [null, '날짜를 골라 주세요.'];
   if (!P.allDay) {
-    if (!P.startTime || !P.endTime) return [null, '시간을 입력하거나 "하루 종일"을 체크해 주세요.'];
-    if (P.endTime <= P.startTime) return [null, '종료 시간이 시작 시간보다 늦어야 해요.'];
+    if (!P.startTime) return [null, '시작 시간을 입력하거나 "하루 종일"을 체크해 주세요.'];
+    if (!f.pNoEnd.checked && !P.endTime) return [null, '종료 시간을 입력하거나 "없음"을 체크해 주세요.'];
+    if (P.endTime && P.endTime <= P.startTime) return [null, '종료 시간이 시작 시간보다 늦어야 해요.'];
   }
   return [P, ''];
 }
@@ -549,7 +572,8 @@ function googleUrl(kind, item) {
     if (item.allDay) {
       p.set('dates', `${compactDate(item.date)}/${compactDate(toYmd(addDays(parseYmd(item.date), 1)))}`);
     } else {
-      p.set('dates', `${compactDate(item.date)}T${compactTime(item.startTime)}/${compactDate(item.date)}T${compactTime(item.endTime)}`);
+      // 종료 시간이 없으면 시작 시각에 끝나는 일정으로
+      p.set('dates', `${compactDate(item.date)}T${compactTime(item.startTime)}/${compactDate(item.date)}T${compactTime(item.endTime || item.startTime)}`);
     }
     if (item.memo) p.set('details', item.memo);
   }
@@ -612,7 +636,7 @@ function buildIcs() {
       } else {
         lines.push(
           `DTSTART;TZID=Asia/Seoul:${compactDate(P.date)}T${compactTime(P.startTime)}`,
-          `DTEND;TZID=Asia/Seoul:${compactDate(P.date)}T${compactTime(P.endTime)}`,
+          `DTEND;TZID=Asia/Seoul:${compactDate(P.date)}T${compactTime(P.endTime || P.startTime)}`,
         );
       }
       lines.push(`SUMMARY:${icsText((P.icon ? P.icon + ' ' : '') + P.title)}`);
@@ -643,7 +667,9 @@ function exportIcs() {
 /* ---------- 백업 / 불러오기 ----------
    다른 기기(폰 ↔ 컴퓨터)로 일정을 옮기거나, 데이터가 지워질 때를 대비해 파일로 보관 */
 function countText(d) {
-  const memos = Object.keys(d.weekMemos || {}).length + Object.keys(d.monthMemos || {}).length;
+  const monthCount = Object.values(d.monthMemos || {})
+    .reduce((n, v) => n + (Array.isArray(v) ? v.length : String(v).split('\n').filter((s) => s.trim()).length), 0);
+  const memos = Object.keys(d.weekMemos || {}).length + monthCount;
   return `강의 ${d.lectures.length}개 · 개인 일정 ${d.personals.length}개 · 메모 ${memos}개`;
 }
 function backupFile() {
@@ -662,22 +688,6 @@ function downloadFile(file) {
 function openBackup() {
   $('#backupCount').textContent = `지금 저장된 일정: ${countText(data)}`;
   $('#backupModal').showModal();
-}
-// 카톡 등으로 보내기: 폰의 '공유' 창을 열어요 (카카오톡 → 나와의 채팅)
-async function shareBackup() {
-  const file = backupFile();
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: '강의 스케줄러 백업' });
-      $('#backupModal').close();
-    } catch (err) {
-      if (err.name !== 'AbortError') toast('공유하지 못했어요. 파일로 저장을 이용해 주세요');
-    }
-  } else {
-    // 공유 기능이 없는 브라우저(주로 PC)는 파일로 저장
-    downloadFile(file);
-    toast('이 브라우저는 공유가 안 돼서 파일로 저장했어요');
-  }
 }
 function saveBackup() {
   downloadFile(backupFile());
@@ -722,6 +732,7 @@ function moveMonth(delta) {
   view.year = d.getFullYear();
   view.month = d.getMonth();
   view.expanded.clear();
+  view.monthMemoOpen = false; // 달을 바꾸면 월간 메모도 접은 상태로
   render();
 }
 
@@ -733,7 +744,7 @@ document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () 
 $('#prevBtn').addEventListener('click', () => moveMonth(-1));
 $('#nextBtn').addEventListener('click', () => moveMonth(1));
 $('#todayBtn').addEventListener('click', () => {
-  view.year = now.getFullYear(); view.month = now.getMonth(); view.expanded.clear(); render();
+  view.year = now.getFullYear(); view.month = now.getMonth(); view.expanded.clear(); view.monthMemoOpen = false; render();
 });
 $('#addBtn').addEventListener('click', () => {
   const t = new Date();
@@ -742,7 +753,6 @@ $('#addBtn').addEventListener('click', () => {
 });
 $('#exportBtn').addEventListener('click', exportIcs);
 $('#backupBtn').addEventListener('click', openBackup);
-$('#shareBackupBtn').addEventListener('click', shareBackup);
 $('#saveBackupBtn').addEventListener('click', saveBackup);
 $('#importBtn').addEventListener('click', () => $('#importFile').click());
 $('#importFile').addEventListener('change', (e) => {
@@ -838,12 +848,77 @@ document.addEventListener('mousedown', (e) => {
 window.addEventListener('resize', () => { if (!quick.hidden) closeQuickMemo(); });
 window.addEventListener('scroll', () => { if (!quick.hidden) saveQuickMemo(); }, true);
 
-/* ---------- 월간 메모 (쓰는 즉시 저장) ---------- */
-$('#monthMemo').addEventListener('input', (e) => {
-  const k = monthKey();
-  if (e.target.value.trim()) data.monthMemos[k] = e.target.value;
-  else delete data.monthMemos[k];
+/* ---------- 월간 메모 (한 줄 쓰고 Enter → 추가) ----------
+   새 메모가 맨 앞에 오고, 가로 2개씩 3줄(6개)까지 보이고 나머지는 '펼치기' */
+const MONTH_MEMO_ROWS = 3;
+const monthMemoList = () => data.monthMemos[monthKey()] || [];
+function setMonthMemos(list) {
+  if (list.length) data.monthMemos[monthKey()] = list;
+  else delete data.monthMemos[monthKey()];
   saveData();
+  renderMonthMemo();
+}
+function renderMonthMemo() {
+  const list = monthMemoList();
+  const limit = MONTH_MEMO_ROWS * 2;
+  const shown = view.monthMemoOpen ? list : list.slice(0, limit);
+  $('#monthMemoList').innerHTML = shown.map((m, i) => `
+    <li class="mm-item" data-i="${i}">
+      <span class="mm-text" title="${esc(m)} (눌러서 고치기)">${esc(m)}</span>
+      <button type="button" class="mm-del" aria-label="메모 지우기">✕</button>
+    </li>`).join('');
+  const toggle = $('#monthMemoToggle');
+  toggle.hidden = list.length <= limit;
+  toggle.textContent = view.monthMemoOpen ? '접기 ▲' : `펼치기 ▼ +${list.length - limit}`;
+}
+
+const mmInput = $('#monthMemoInput');
+mmInput.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.key !== 'Enter') return; // 한글 입력 중 Enter는 글자 확정용
+  e.preventDefault();
+  const text = mmInput.value.trim();
+  if (!text) return;
+  setMonthMemos([text, ...monthMemoList()]);
+  mmInput.value = '';
+});
+$('#monthMemoToggle').addEventListener('click', () => {
+  view.monthMemoOpen = !view.monthMemoOpen;
+  renderMonthMemo();
+});
+$('#monthMemoList').addEventListener('click', (e) => {
+  const li = e.target.closest('.mm-item');
+  if (!li) return;
+  const i = Number(li.dataset.i);
+  if (e.target.closest('.mm-del')) {
+    setMonthMemos(monthMemoList().filter((_, j) => j !== i));
+    return;
+  }
+  // 메모 글자를 누르면 그 자리에서 고치기 (Enter 저장, Esc 취소, 다 지우면 삭제)
+  const span = e.target.closest('.mm-text');
+  if (!span || li.querySelector('input')) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'mm-edit';
+  input.maxLength = 80;
+  input.value = monthMemoList()[i];
+  span.replaceWith(input);
+  input.focus();
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    if (!save) { renderMonthMemo(); return; }
+    const list = [...monthMemoList()];
+    const text = input.value.trim();
+    if (text) list[i] = text; else list.splice(i, 1);
+    setMonthMemos(list);
+  };
+  input.addEventListener('keydown', (ev) => {
+    if (ev.isComposing) return;
+    if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+    if (ev.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => finish(true));
 });
 
 /* ---------- 주간 메모 ---------- */
@@ -888,6 +963,7 @@ form.elements.startDate.addEventListener('change', (e) => {
 form.querySelectorAll('input[name="days"]').forEach((c) => c.addEventListener('change', () => {
   if (c.checked && form.elements.noRepeat.checked) setNoRepeat(false); // 요일을 고르면 '없음' 해제
 }));
+form.elements.pNoEnd.addEventListener('change', (e) => setNoEnd(e.target.checked));
 form.elements.allDay.addEventListener('change', (e) => { $('#pTimeRow').hidden = e.target.checked; });
 $('#deleteBtn').addEventListener('click', onDelete);
 $('#skipBtn').addEventListener('click', onSkip);

@@ -36,10 +36,16 @@
     <p class="hint" id="tabHint">날짜를 누르면 일정을 추가할 수 있어요. 주 오른쪽 ▼를 누르면 상세 일정이 펼쳐져요.</p>
   </div>
 
-  <!-- 월간 메모 (달마다 따로 저장) -->
+  <!-- 월간 메모 (달마다 따로 저장, 한 줄씩 추가) -->
   <section class="month-memo">
-    <label class="month-memo-label" for="monthMemo" id="monthMemoLabel">11월 메모</label>
-    <textarea id="monthMemo" rows="2" placeholder="이번 달 목표, 시험·과제 일정 등을 적어두세요"></textarea>
+    <label class="month-memo-label" for="monthMemoInput" id="monthMemoLabel">11월 메모</label>
+    <div class="mm-body">
+      <div class="mm-top">
+        <input type="text" id="monthMemoInput" maxlength="80" placeholder="메모 한 줄 쓰고 Enter (시험·과제 일정 등)" />
+        <button type="button" class="btn btn-small mm-toggle" id="monthMemoToggle" hidden></button>
+      </div>
+      <ul class="mm-list" id="monthMemoList"></ul>
+    </div>
   </section>
 
   <!-- 캘린더 -->
@@ -123,9 +129,13 @@
           <label class="field">시작 시간
             <input type="time" name="pStart" />
           </label>
-          <label class="field">종료 시간
-            <input type="time" name="pEnd" />
-          </label>
+          <div class="field">
+            <span class="end-head">종료 시간
+              <label class="end-none"><input type="checkbox" name="pNoEnd" /> 없음</label>
+            </span>
+            <input type="time" name="pEnd" aria-label="종료 시간" />
+            <span class="end-none-text" id="pNoEndText">종료 시간 없이 저장돼요</span>
+          </div>
         </div>
         <div class="field">아이콘
           <div class="icons" id="iconPicker"></div>
@@ -198,9 +208,6 @@
       <p class="backup-count" id="backupCount"></p>
       <div class="backup-group">
         <div class="backup-label">내보내기</div>
-        <button type="button" class="btn backup-act" id="shareBackupBtn">
-          <b>📤 카톡 등으로 보내기</b><span>공유 창에서 카카오톡 → '나와의 채팅'을 고르세요</span>
-        </button>
         <button type="button" class="btn backup-act" id="saveBackupBtn">
           <b>💾 파일로 저장</b><span>이 기기에 백업 파일(.json)을 저장해요</span>
         </button>
