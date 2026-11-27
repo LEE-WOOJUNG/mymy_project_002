@@ -964,3 +964,44 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .rt-pal-custom .rt-cur { width: 20px; height: 20px; background: conic-gradient(#e24b4a, #ffd98a, #1d9e75, #378add, #7f77dd, #e24b4a); }
 .rt-pal-custom .rt-cur.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #534ab7; }
 .rt-pal-custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+/* ---------- 기록: 이모티콘 ---------- */
+/* 쌓이는 순서: 글 → 사진 → 이모티콘 스티커 → 그림 → 메모칩 */
+.note-stickers { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.note-draw { z-index: 4; }
+.note-chips { z-index: 5; }
+.sticker { position: absolute; pointer-events: auto; line-height: 1; user-select: none; }
+.st-e { display: block; line-height: 1.1; }
+.note.editing .sticker { cursor: move; touch-action: none; outline: 1px dashed #7f77dd; outline-offset: 2px; border-radius: 4px; }
+.sticker-del {
+  position: absolute; top: -10px; right: -10px; width: 20px; height: 20px; border: none; border-radius: 50%;
+  background: #2c2c2a; color: #fff; font-size: 10px; line-height: 20px; cursor: pointer; padding: 0;
+}
+.sticker-resize {
+  position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 4px;
+  background: #fff; border: 2px solid #7f77dd; cursor: nwse-resize; touch-action: none;
+}
+.rt-emoji { background: #fff3c4; color: #5c4a0a; }
+.rt-emoji:hover { background: #fdeaa0; }
+
+.emoji-panel {
+  position: absolute; z-index: 20; width: 330px; max-width: calc(100% - 16px); box-sizing: border-box; padding: 10px;
+  border: 1px solid var(--line-strong); border-radius: 12px; background: #fff; box-shadow: 0 8px 22px rgba(0, 0, 0, .16);
+}
+.emoji-panel[hidden] { display: none; }
+.ep-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+.ep-opt { height: 26px; padding: 0 10px; border: none; border-radius: 6px; background: none; cursor: pointer; font: inherit; font-size: 12px; color: var(--text-sub); }
+.ep-opt.on { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .1); }
+.ep-tabs { display: flex; gap: 2px; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.ep-tab { flex: none; width: 34px; height: 30px; border: none; border-radius: 6px; background: none; cursor: pointer; font-size: 17px; }
+.ep-tab:hover { background: var(--bg-soft); }
+.ep-tab.on { background: #eeedfe; box-shadow: inset 0 -2px 0 #7f77dd; }
+.ep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 2px; max-height: 210px; overflow-y: auto; }
+.ep-emoji { height: 34px; border: none; border-radius: 6px; background: none; cursor: pointer; font-size: 21px; padding: 0; }
+.ep-emoji:hover { background: var(--bg-soft); transform: scale(1.15); }
+@media (max-width: 640px) {
+  /* 손가락으로 잡기 쉽게 크기 조절 손잡이를 크게 */
+  .sticker-resize, .photo-resize, .chip-resize { width: 20px; height: 20px; right: -10px; bottom: -10px; }
+  .sticker-del, .photo-del { width: 24px; height: 24px; }
+  .emoji-panel { width: calc(100% - 16px); }
+}

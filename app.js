@@ -1289,17 +1289,17 @@ const noteById = (id) => dayNotes().find((n) => n.id === id);
 const noteEl = (id) => recBody.querySelector(`.note[data-id="${id}"]`);
 const editingNote = () => (rec.editId ? noteById(rec.editId) : null);
 const round1 = (n) => Math.round(n * 10) / 10;
-const fixNote = (n) => { n.draw = n.draw || []; n.chips = n.chips || []; n.photos = n.photos || []; n.tags = n.tags || []; return n; };
+const fixNote = (n) => { n.draw = n.draw || []; n.chips = n.chips || []; n.photos = n.photos || []; n.stickers = n.stickers || []; n.tags = n.tags || []; return n; };
 
 function newNote(ds) {
-  const n = { id: newId(), createdAt: new Date().toISOString(), html: '', draw: [], chips: [], photos: [], tags: [], h: NOTE_MIN_H };
+  const n = { id: newId(), createdAt: new Date().toISOString(), html: '', draw: [], chips: [], photos: [], stickers: [], tags: [], h: NOTE_MIN_H };
   (data.records[ds] = data.records[ds] || []).push(n);
   saveData();
   return n;
 }
 function isEmptyNote(n) {
   const text = (n.html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
-  return !text && !(n.draw || []).length && !(n.chips || []).length && !(n.photos || []).length && !(n.tags || []).length;
+  return !text && !(n.draw || []).length && !(n.chips || []).length && !(n.photos || []).length && !(n.stickers || []).length && !(n.tags || []).length;
 }
 function removeNote(ds, id) {
   data.records[ds] = (data.records[ds] || []).filter((x) => x.id !== id);
@@ -1441,6 +1441,7 @@ function noteHtml(n) {
     <div class="note-paper">
       <div class="note-text" contenteditable="${editing}" spellcheck="false" data-ph="${editing ? '여기에 자유롭게 적어 보세요' : ''}">${cleanHtml(n.html)}</div>
       <div class="note-photos"></div>
+      <div class="note-stickers"></div>
       <svg class="note-draw" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
       <div class="note-chips"></div>
     </div>
@@ -1484,6 +1485,8 @@ function layoutNote(n) {
   fitPaper(el, n);
   const s = scaleOf(el);
   el.querySelector('.note-photos').innerHTML = n.photos.map((p) => photoHtml(p, editing)).join('');
+  el.querySelector('.note-stickers').innerHTML = n.stickers.map((st) => stickerHtml(st, editing)).join('');
+  el.querySelectorAll('.sticker').forEach((sEl) => placeSticker(sEl, n.stickers.find((x) => x.id === sEl.dataset.sticker), s));
   el.querySelectorAll('.photo').forEach((pEl) => {
     const p = n.photos.find((x) => x.id === pEl.dataset.photo);
     placePhoto(pEl, p, s);
@@ -1507,7 +1510,8 @@ function contentBottom(el, n) {
   return Math.max(textH + 30,
     ...n.draw.map(itemBottom).map((b) => b + 20),
     ...n.chips.map((c) => c.y + Math.max(120, (c.shape === 'circle' ? 1.05 : 0.75) * (c.w || CHIP_W))),
-    ...n.photos.map((p) => p.y + p.w * p.r + 20));
+    ...n.photos.map((p) => p.y + p.w * p.r + 20),
+    ...n.stickers.map((st) => st.y + st.s * 1.25 + 10));
 }
 function fitPaper(el, n) {
   const s = scaleOf(el);
@@ -1572,6 +1576,107 @@ function photoHtml(p, editing) {
     ${editing ? '<button type="button" class="photo-del" title="사진 빼기">✕</button><span class="photo-resize" title="크기 조절"></span>' : ''}
   </div>`;
 }
+
+/* ---------- 이모티콘 ----------
+   스티커: 종이 위에 붙임 { id, e(이모티콘), x, y, s(크기) } — 옮기기·크기 조절 가능
+   글에 넣기: 글을 쓰던 자리에 글자처럼 들어감 */
+const EMOJI_SETS = [
+  ['😊', '표정', '😀 😃 😄 😁 😆 😅 🤣 😂 🙂 😉 😊 😇 🥰 😍 🤩 😘 😋 😛 😜 🤪 😎 🤓 🥳 😏 😌 😴 🤔 🤗 🤭 😶 😐 🙄 😬 😮 😯 😲 🥺 😢 😭 😤 😠 😡 🤯 😳 🥵 🥶 😱 😨 😰 😓 🤒 🤕 🤧 😷 🫠 🫡 🫶 👍 👎 👏 🙌 🙏 💪 ✌️ 🤞 👌 👋'],
+  ['❤️', '하트', '❤️ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 🩷 🩵 💖 💗 💓 💞 💕 💘 💝 💟 ❣️ 💔 ❤️‍🔥 💌 💋 💐 🌹 🌷 🌸 💮 🎀'],
+  ['🐶', '동물·자연', '🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🐤 🦆 🦉 🐝 🦋 🐌 🐞 🐢 🐠 🐬 🐳 🌱 🌿 🍀 🌵 🌴 🌳 🍁 🍂 🌻 🌼 🌺'],
+  ['☀️', '날씨', '☀️ 🌤️ ⛅ 🌥️ ☁️ 🌦️ 🌧️ ⛈️ 🌩️ 🌨️ ❄️ ☃️ ⛄ 🌬️ 💨 🌪️ 🌫️ 🌈 ☔ 💧 🌊 🌙 🌛 ⭐ 🌟 ✨ ⚡ 🔥 🌍 🌕'],
+  ['🍰', '음식', '🍎 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍒 🍑 🥭 🍍 🥝 🥑 🥕 🌽 🍞 🥐 🧀 🍳 🥞 🍔 🍟 🍕 🌭 🥪 🌮 🍜 🍝 🍣 🍱 🍙 🍚 🍤 🍗 🥗 🍦 🍩 🍪 🎂 🍰 🧁 🍫 🍬 🍭 ☕ 🍵 🧋 🥤 🍺 🍷'],
+  ['🎉', '활동', '🎉 🎊 🎈 🎁 🎂 🎄 🎃 🏆 🥇 🎯 🎮 🎲 🧩 🎨 🎬 🎤 🎧 🎵 🎶 🎹 🎸 📸 ⚽ 🏀 ⚾ 🎾 🏐 🏓 🏸 🏊 🚴 🏃 🧘 🏋️ ⛰️ 🏕️ 🏖️ ✈️ 🚗 🚌 🚆 🚲'],
+  ['📚', '공부·물건', '📚 📖 📝 ✏️ 🖊️ 🖍️ 📌 📍 📎 ✂️ 📏 📐 🗂️ 📁 📅 🗓️ ⏰ ⏳ 💡 💻 🖥️ 📱 ⌨️ 🖱️ 🎒 👓 💼 💰 💳 🛒 🏠 🏫 🏢 🔑 🔔 📣 💊 🩹'],
+  ['✅', '기호', '✅ ☑️ ✔️ ❌ ❎ ⭕ ❗ ❓ ⚠️ 🚫 💯 🆗 🆕 🔝 🔺 🔻 ▶️ ⏸️ ⭐ 🌟 💫 ✨ 💥 💤 💬 💭 🗯️ 🔴 🟠 🟡 🟢 🔵 🟣 ⚪ ⚫ ⬆️ ➡️ ⬇️ ⬅️ 🔁'],
+];
+const STICKER_S = 48; // 스티커 기본 크기 (기준 좌표)
+const emoji = { tab: 0, mode: 'sticker' };
+
+function placeSticker(sEl, st, s) {
+  sEl.style.left = `${st.x * s}px`;
+  sEl.style.top = `${st.y * s}px`;
+  sEl.style.fontSize = `${st.s * s}px`;
+}
+function stickerHtml(st, editing) {
+  return `<div class="sticker" data-sticker="${st.id}" ${editing ? 'title="끌어서 옮기기 · 모서리로 크기 조절"' : ''}>
+    <span class="st-e">${esc(st.e)}</span>
+    ${editing ? '<button type="button" class="sticker-del" title="이모티콘 빼기">✕</button><span class="sticker-resize" title="크기 조절"></span>' : ''}
+  </div>`;
+}
+
+function renderEmojiPanel() {
+  $('#emojiTabs').innerHTML = EMOJI_SETS.map(([icon, name], i) =>
+    `<button type="button" class="ep-tab ${i === emoji.tab ? 'on' : ''}" data-etab="${i}" title="${name}">${icon}</button>`).join('');
+  $('#emojiGrid').innerHTML = EMOJI_SETS[emoji.tab][2].split(' ').map((e) =>
+    `<button type="button" class="ep-emoji" data-e="${e}">${e}</button>`).join('');
+  document.querySelectorAll('.ep-opt').forEach((b) => b.classList.toggle('on', b.dataset.emode === emoji.mode));
+}
+// 이모티콘 칸 열기 (툴바 버튼 바로 아래에)
+function toggleEmojiPanel() {
+  const pan = $('#emojiPanel');
+  if (!pan.hidden) { pan.hidden = true; return; }
+  $('#recPalette').hidden = true;
+  renderEmojiPanel();
+  const btn = $('#recEmoji').getBoundingClientRect();
+  const main = pan.parentElement.getBoundingClientRect();
+  pan.hidden = false;
+  const left = Math.min(btn.left - main.left, main.width - pan.offsetWidth - 8);
+  pan.style.left = `${Math.max(8, left)}px`;
+  pan.style.top = `${btn.bottom - main.top + 4}px`;
+}
+// 스티커로 붙이기: 지금 보이는 종이 위쪽에 (여러 개면 조금씩 비켜서)
+function addSticker(e) {
+  const n = editingNote();
+  if (!n) return;
+  const el = noteEl(n.id);
+  const s = scaleOf(el);
+  const paper = el.querySelector('.note-paper').getBoundingClientRect();
+  const body = recBody.getBoundingClientRect();
+  const y = Math.max(10, (Math.max(body.top, paper.top) + 30 - paper.top) / s) + (n.stickers.length % 5) * 14;
+  const x = NOTE_W / 2 - STICKER_S / 2 + (n.stickers.length % 5) * 40 - 80;
+  pushUndo(n);
+  n.stickers.push({ id: newId(), e, x: round1(x), y: round1(y), s: STICKER_S });
+  saveData();
+  layoutNote(n);
+  refreshRecCount();
+}
+// 글에 넣기: 글을 쓰던 자리(없으면 글 끝)에 넣음
+function insertEmojiText(e) {
+  const n = editingNote();
+  if (!n) return;
+  const text = noteEl(n.id).querySelector('.note-text');
+  const active = document.activeElement === text;
+  if (!active && !(restoreRange() && document.activeElement === text)) {
+    text.focus();
+    const sel = window.getSelection();
+    sel.selectAllChildren(text);
+    sel.collapseToEnd();
+  }
+  document.execCommand('insertText', false, e);
+  saveNoteText(text);
+}
+
+$('#emojiPanel').addEventListener('mousedown', (e) => {
+  if (e.target.closest('button')) e.preventDefault(); // 글에서 커서가 빠지지 않게
+});
+$('#emojiPanel').addEventListener('click', (e) => {
+  if (e.target.closest('#emojiClose')) { $('#emojiPanel').hidden = true; return; }
+  const tab = e.target.closest('.ep-tab');
+  if (tab) { emoji.tab = Number(tab.dataset.etab); renderEmojiPanel(); return; }
+  const opt = e.target.closest('.ep-opt');
+  if (opt) { emoji.mode = opt.dataset.emode; renderEmojiPanel(); return; }
+  const em = e.target.closest('.ep-emoji');
+  if (!em) return;
+  if (emoji.mode === 'text') insertEmojiText(em.dataset.e);
+  else addSticker(em.dataset.e);
+});
+// 이모티콘 칸 바깥을 누르면 닫힘 (종이 위 스티커를 옮길 때는 열어 둠)
+document.addEventListener('pointerdown', (e) => {
+  const pan = $('#emojiPanel');
+  if (pan.hidden || pan.contains(e.target) || e.target.closest('#recEmoji') || e.target.closest('.note.editing')) return;
+  pan.hidden = true;
+});
 
 /* ---------- 사진 저장소 (IndexedDB: 사진처럼 큰 파일도 넉넉히 저장) ---------- */
 const photoDB = (() => {
@@ -1734,7 +1839,7 @@ function hitItem(it, x, y, tol) {
 /* 되돌리기 (그림·메모칩·사진) */
 function pushUndo(n) {
   const stack = (rec.undo[n.id] = rec.undo[n.id] || []);
-  stack.push(JSON.stringify({ draw: n.draw, chips: n.chips, photos: n.photos, h: n.h }));
+  stack.push(JSON.stringify({ draw: n.draw, chips: n.chips, photos: n.photos, stickers: n.stickers, h: n.h }));
   if (stack.length > 50) stack.shift();
 }
 function undoNote() {
@@ -1754,7 +1859,7 @@ $('#recColors').innerHTML = PEN_PALETTE.map(([c, name]) =>
 function syncToolbar() {
   // 기록을 쓰거나 고칠 때만 도구 모음이 보임
   $('#recToolbar').hidden = !editingNote();
-  if (!editingNote()) $('#recPalette').hidden = true;
+  if (!editingNote()) { $('#recPalette').hidden = true; $('#emojiPanel').hidden = true; }
   document.querySelectorAll('#recToolbar [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === rec.tool));
   // 지금 색: 툴바 버튼의 동그라미 + 팔레트에서 표시
   $('#recColorCur').style.background = rec.color;
@@ -1866,6 +1971,7 @@ $('#recToolbar').addEventListener('click', (e) => {
   if (e.target.closest('#recBold')) { formatText('bold'); return; }
   if (e.target.closest('#recChip')) { addChip(); return; }
   if (e.target.closest('#recPhoto')) { $('#recPhotoFile').click(); return; }
+  if (e.target.closest('#recEmoji')) { toggleEmojiPanel(); return; }
   if (e.target.closest('#recUndo')) undoNote();
 });
 $('#recPhotoFile').addEventListener('change', (e) => {
@@ -2000,6 +2106,16 @@ recBody.addEventListener('click', (e) => {
     renderTags(el, n, false);
     return;
   }
+  const stickerDel = e.target.closest('.sticker-del');
+  if (stickerDel && n.id === rec.editId) {
+    pushUndo(n);
+    const sEl = stickerDel.closest('.sticker');
+    n.stickers = n.stickers.filter((st) => st.id !== sEl.dataset.sticker);
+    sEl.remove();
+    saveData();
+    refreshRecCount();
+    return;
+  }
   const photoEl = e.target.closest('.photo');
   if (photoEl) {
     if (e.target.closest('.photo-del')) {
@@ -2107,6 +2223,18 @@ recBody.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     return;
   }
+  // 이모티콘 스티커 옮기기 / 모서리로 크기 조절
+  const stickerEl = e.target.closest('.sticker');
+  if (stickerEl) {
+    const st = n.stickers.find((x) => x.id === stickerEl.dataset.sticker);
+    pushUndo(n);
+    act = e.target.closest('.sticker-resize')
+      ? { kind: 'stickerSize', el, n, sEl: stickerEl, st, moved: false }
+      : { kind: 'sticker', el, n, sEl: stickerEl, st, dx: p.x - st.x, dy: p.y - st.y, moved: false };
+    stickerEl.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    return;
+  }
   // 사진 옮기기 / 모서리로 크기 조절
   const photoEl = e.target.closest('.photo');
   if (photoEl) {
@@ -2176,6 +2304,22 @@ recBody.addEventListener('pointermove', (e) => {
     placePhoto(photoEl, ph, s);
     return;
   }
+  if (act.kind === 'sticker') {
+    const { st, sEl } = act;
+    st.x = round1(Math.min(Math.max(-st.s / 2, p.x - act.dx), NOTE_W - st.s / 2));
+    st.y = round1(Math.max(0, p.y - act.dy));
+    act.moved = true;
+    placeSticker(sEl, st, s);
+    return;
+  }
+  if (act.kind === 'stickerSize') {
+    const { st, sEl } = act;
+    // 오른쪽 아래로 끌수록 커짐 (가로·세로 중 큰 쪽 기준)
+    st.s = round1(Math.min(Math.max(20, Math.max(p.x - st.x, p.y - st.y)), 320));
+    act.moved = true;
+    placeSticker(sEl, st, s);
+    return;
+  }
   if (act.kind === 'resize') {
     const { ph, photoEl } = act;
     ph.w = round1(Math.min(Math.max(60, p.x - ph.x), NOTE_W * 1.2));
@@ -2202,7 +2346,7 @@ function endPointer() {
   if (!act) return;
   const { n, el } = act;
   const stack = rec.undo[n.id];
-  if (['chip', 'chipSize', 'photo', 'resize'].includes(act.kind) && !act.moved) stack.pop(); // 누르기만 했으면 되돌리기 기록 안 남김
+  if (['chip', 'chipSize', 'photo', 'resize', 'sticker', 'stickerSize'].includes(act.kind) && !act.moved) stack.pop(); // 누르기만 했으면 되돌리기 기록 안 남김
   if (act.kind === 'erase' && !act.erased) stack.pop();
   if (act.kind === 'draw') {
     const it = act.item;
@@ -2415,7 +2559,7 @@ function kwCard(ds, n, terms) {
   const showTerms = view.kw.mode === 'text' ? terms : [];
   // 전체 내용 검색이면, 글에 없고 메모칩에만 있는 경우 그 메모칩을 보여줌
   const chipHit = view.kw.mode === 'text' && n.chips.find((ch) => low.some((x) => ch.text.toLowerCase().includes(x)));
-  const extra = [(n.photos || []).length && `사진 ${n.photos.length}`, n.draw.length && `그림 ${n.draw.length}`, n.chips.length && `메모칩 ${n.chips.length}`].filter(Boolean).join(' · ');
+  const extra = [(n.photos || []).length && `사진 ${n.photos.length}`, (n.stickers || []).length && `이모티콘 ${n.stickers.length}`, n.draw.length && `그림 ${n.draw.length}`, n.chips.length && `메모칩 ${n.chips.length}`].filter(Boolean).join(' · ');
   return `<button type="button" class="kw-card" data-date="${ds}" data-id="${n.id}" title="노트에서 열기">
     <div class="kw-card-top">
       <span class="kw-card-date">${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()} (${DOW[d.getDay()]})</span>
