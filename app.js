@@ -4,6 +4,7 @@
    ========================================================= */
 
 const STORE_KEY = 'lectureScheduler.v1';
+const DEFAULT_TITLE = 'My Page';
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 const ICAL_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const COLORS = ['#4a7bd0', '#3b9c6e', '#d9822b', '#c2508a', '#7a5bc7', '#2a9bb0', '#c94f4f', '#8a8780'];
@@ -24,6 +25,9 @@ function loadData() {
     if (saved && Array.isArray(saved.lectures) && Array.isArray(saved.personals)) {
       saved.weekMemos = saved.weekMemos || {};   // 주간 메모 { '주 시작일(일요일)': '메모' }
       saved.monthMemos = saved.monthMemos || {}; // 월간 메모 { '2026-11': ['메모', ...] }
+      saved.goals = saved.goals || {};           // 원단 목표 { '2027': { title, blocks: [...] } }
+      saved.appTitle = saved.appTitle || DEFAULT_TITLE;
+      saved.records = saved.records || {};       // 기록 { '2026-11-28': [노트, ...] }
       // 예전 방식(한 칸에 통째로 쓴 글)은 줄마다 메모 하나로 나눠서 옮김
       for (const [k, v] of Object.entries(saved.monthMemos)) {
         if (typeof v === 'string') {
@@ -34,7 +38,7 @@ function loadData() {
       return saved;
     }
   } catch (e) { /* 저장된 값이 없거나 깨졌으면 새로 시작 */ }
-  return { lectures: [], personals: [], weekMemos: {}, monthMemos: {} };
+  return { lectures: [], personals: [], weekMemos: {}, monthMemos: {}, goals: {}, records: {}, appTitle: DEFAULT_TITLE };
 }
 function saveData() {
   localStorage.setItem(STORE_KEY, JSON.stringify(data));
@@ -51,6 +55,8 @@ const todayYmd = () => toYmd(new Date());
 /* ---------- 화면 상태 ---------- */
 const now = new Date();
 const view = {
+  section: 'calendar',      // calendar(캘린더) | goals(원단 목표)
+  goalYear: null,           // 보고 있는 목표 연도 ('2027')
   tab: 'all',               // all | lecture | personal
   year: now.getFullYear(),
   month: now.getMonth(),    // 0~11
@@ -91,6 +97,19 @@ const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function render() {
+  // 페이지 제목
+  if (document.activeElement !== $('#appTitle')) $('#appTitle').value = data.appTitle;
+  document.title = data.appTitle;
+  // 큰 카테고리바: 캘린더 / 원단 목표 / 기록
+  const isCal = view.section === 'calendar';
+  document.querySelectorAll('.main-tab').forEach((t) => t.classList.toggle('active', t.dataset.section === view.section));
+  $('#calendarView').hidden = !isCal;
+  $('#goalsView').hidden = view.section !== 'goals';
+  $('#recordsView').hidden = view.section !== 'records';
+  document.querySelectorAll('.calendar-only').forEach((b) => { b.hidden = !isCal; });
+  if (view.section === 'goals') { renderGoals(); return; }
+  if (view.section === 'records') { renderRecords(); return; }
+
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === view.tab));
   $('#monthTitle').textContent = `${view.year}. ${pad(view.month + 1)}`;
   $('#tabHint').textContent = view.tab === 'personal'
@@ -670,10 +689,14 @@ function countText(d) {
   const monthCount = Object.values(d.monthMemos || {})
     .reduce((n, v) => n + (Array.isArray(v) ? v.length : String(v).split('\n').filter((s) => s.trim()).length), 0);
   const memos = Object.keys(d.weekMemos || {}).length + monthCount;
-  return `강의 ${d.lectures.length}개 · 개인 일정 ${d.personals.length}개 · 메모 ${memos}개`;
+  const goalYears = Object.keys(d.goals || {}).length;
+  const notes = Object.values(d.records || {}).reduce((n, list) => n + list.length, 0);
+  return `강의 ${d.lectures.length}개 · 개인 일정 ${d.personals.length}개 · 메모 ${memos}개 · 목표 ${goalYears}개 연도 · 기록 ${notes}장`;
 }
-function backupFile() {
-  const json = JSON.stringify({ app: 'lectureScheduler', version: 1, savedAt: new Date().toISOString(), data }, null, 2);
+// 기록에 붙인 사진도 백업 파일 안에 함께 넣음
+async function backupFile() {
+  const photos = await photosForBackup(data).catch(() => ({}));
+  const json = JSON.stringify({ app: 'lectureScheduler', version: 2, savedAt: new Date().toISOString(), data, photos });
   return new File([json], `강의스케줄러_백업_${compactDate(todayYmd())}.json`, { type: 'application/json' });
 }
 function downloadFile(file) {
@@ -689,15 +712,17 @@ function openBackup() {
   $('#backupCount').textContent = `지금 저장된 일정: ${countText(data)}`;
   $('#backupModal').showModal();
 }
-function saveBackup() {
-  downloadFile(backupFile());
+async function saveBackup() {
+  if (rec.editId) { finishEdit(true); render(); } // 쓰던 기록도 저장한 뒤 백업
+  downloadFile(await backupFile());
   toast('백업 파일을 저장했어요');
 }
 async function importBackup(file) {
-  let incoming;
+  let incoming, photos = {};
   try {
     const parsed = JSON.parse(await file.text());
     incoming = parsed && parsed.app === 'lectureScheduler' ? parsed.data : parsed;
+    photos = (parsed && parsed.photos) || {};
     if (!incoming || !Array.isArray(incoming.lectures) || !Array.isArray(incoming.personals)) throw new Error('형식');
   } catch (e) {
     alert('강의 스케줄러 백업 파일이 아니에요. 다른 파일을 골라 주세요.');
@@ -707,10 +732,13 @@ async function importBackup(file) {
     `백업 파일: ${countText(incoming)}\n지금 일정: ${countText(data)}\n\n` +
     '지금 일정이 모두 백업 파일 내용으로 바뀌어요. 불러올까요?');
   if (!ok) return;
+  rec.editId = null;
+  await restorePhotos(photos).catch(() => toast('사진 일부를 불러오지 못했어요'));
   localStorage.setItem(STORE_KEY, JSON.stringify(incoming));
   data = loadData(); // 빠진 칸(메모 등)을 채우고 다시 읽기
   $('#backupModal').close();
   render();
+  cleanupPhotos();
   toast('백업을 불러왔어요');
 }
 
@@ -987,6 +1015,1460 @@ document.querySelectorAll('dialog').forEach((dlg) => dlg.addEventListener('click
   if (e.target === dlg) dlg.close(); // 바깥 클릭 시 닫기
 }));
 
+/* ---------- 페이지 제목 (눌러서 바꾸기) ---------- */
+const appTitle = $('#appTitle');
+appTitle.addEventListener('input', () => {
+  data.appTitle = appTitle.value.trim() || DEFAULT_TITLE;
+  document.title = data.appTitle;
+  saveData();
+});
+appTitle.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) appTitle.blur(); });
+appTitle.addEventListener('blur', () => { appTitle.value = data.appTitle; }); // 비워 두면 'My Page'로
+
+/* ---------- 큰 카테고리바 ---------- */
+document.querySelectorAll('.main-tab').forEach((t) => t.addEventListener('click', () => {
+  const next = t.dataset.section;
+  if (view.section === 'records' && next !== 'records') { if (rec.editId) finishEdit(true); pruneEmptyNotes(); } // 수정 중이던 기록은 저장, 빈 장은 정리
+  if (next === 'records' && view.section !== 'records') {
+    view.section = next;
+    if (view.recTab === 'note') openRecordDay(view.recDate); // 기록 탭에 들어오면 그 날 노트를 펼침
+    render();
+    return;
+  }
+  view.section = next;
+  render();
+}));
+
+/* ---------- 원단 목표 (연도별, 자유 블록) ----------
+   블록 종류: heading(중간 타이틀) · memo(메모) · check(체크박스)
+   data.goals = { '2027': { title: '2027 원단 목표', blocks: [{ id, type, text, done }] } } */
+const BLOCK_LABEL = { heading: '중간 타이틀', memo: '메모', check: '체크박스' };
+const BLOCK_PLACEHOLDER = { heading: '중간 타이틀 (예: 건강)', memo: '메모를 적어 보세요', check: '할 일 / 목표 (Enter로 다음 항목)' };
+const goalPage = $('#goalPage');
+
+// 처음 들어오면 기본 연도를 하나 만들어 줌 (11~12월이면 다음 해, 아니면 올해)
+function defaultGoalYear() {
+  const t = new Date();
+  return String(t.getMonth() >= 10 ? t.getFullYear() + 1 : t.getFullYear());
+}
+const goalYears = () => Object.keys(data.goals).sort();
+const curGoal = () => data.goals[view.goalYear];
+
+function ensureGoalYear() {
+  if (!goalYears().length) {
+    const y = defaultGoalYear();
+    data.goals[y] = { title: `${y} 원단 목표`, blocks: [] };
+    saveData();
+  }
+  if (!data.goals[view.goalYear]) {
+    const def = defaultGoalYear();
+    view.goalYear = data.goals[def] ? def : goalYears().at(-1);
+  }
+}
+
+function renderGoals() {
+  ensureGoalYear();
+  $('#yearTabs').innerHTML =
+    goalYears().map((y) => `<button type="button" class="year-tab ${y === view.goalYear ? 'active' : ''}" data-year="${y}" role="tab">${y}</button>`).join('') +
+    '<button type="button" class="year-tab year-add" id="yearAdd" title="연도 추가">＋ 연도 추가</button>';
+
+  const g = curGoal();
+  const blocks = g.blocks.map(blockHtml).join('');
+  goalPage.innerHTML = `
+    <div class="goal-head">
+      <input type="text" class="goal-title" id="goalTitle" maxlength="40" value="${esc(g.title)}" placeholder="${view.goalYear} 원단 목표" aria-label="제목" />
+      <div class="goal-progress" id="goalProgress"></div>
+    </div>
+    <div class="blocks" id="blocks">${blocks || '<div class="goal-empty">아래 버튼으로 중간 타이틀, 메모, 체크박스를 추가해 보세요.</div>'}</div>
+    <div class="add-bar">
+      <button type="button" class="btn btn-small" data-add="heading">＋ 중간 타이틀</button>
+      <button type="button" class="btn btn-small" data-add="memo">＋ 메모</button>
+      <button type="button" class="btn btn-small" data-add="check">＋ 체크박스</button>
+    </div>
+    <div class="goal-foot">
+      <button type="button" class="btn btn-small btn-danger-text" id="yearDelete">${view.goalYear}년 목표 삭제</button>
+    </div>`;
+  goalPage.querySelectorAll('textarea.b-text').forEach(autoGrow);
+  renderProgress();
+}
+
+function blockHtml(b) {
+  const text = esc(b.text);
+  const ph = BLOCK_PLACEHOLDER[b.type];
+  const field = b.type === 'memo'
+    ? `<textarea class="b-text" rows="1" placeholder="${ph}" aria-label="메모">${text}</textarea>`
+    : `<input type="text" class="b-text" value="${text}" placeholder="${ph}" aria-label="${BLOCK_LABEL[b.type]}" />`;
+  return `<div class="block b-${b.type} ${b.done ? 'done' : ''}" data-id="${b.id}">
+    ${b.type === 'check' ? `<input type="checkbox" class="b-done" ${b.done ? 'checked' : ''} aria-label="완료" />` : ''}
+    ${field}
+    <div class="b-tools">
+      <button type="button" data-move="-1" title="위로" aria-label="위로">↑</button>
+      <button type="button" data-move="1" title="아래로" aria-label="아래로">↓</button>
+      <button type="button" class="b-del" title="삭제" aria-label="삭제">✕</button>
+    </div>
+  </div>`;
+}
+
+function renderProgress() {
+  const checks = curGoal().blocks.filter((b) => b.type === 'check');
+  const done = checks.filter((b) => b.done).length;
+  const pct = checks.length ? Math.round((done / checks.length) * 100) : 0;
+  $('#goalProgress').innerHTML = checks.length
+    ? `<span>달성 ${done} / ${checks.length} · ${pct}%</span><div class="goal-bar"><i style="width:${pct}%"></i></div>`
+    : '';
+}
+
+// 메모 칸은 글 길이에 맞춰 높이가 늘어남
+function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight}px`; }
+
+const blockIndex = (el) => curGoal().blocks.findIndex((b) => b.id === el.closest('.block').dataset.id);
+
+// 새 블록 추가 (afterIndex 뒤에, 없으면 맨 끝) 후 그 칸에 커서
+function addBlock(type, afterIndex) {
+  const blocks = curGoal().blocks;
+  const b = { id: newId(), type, text: '', done: false };
+  const at = afterIndex === undefined ? blocks.length : afterIndex + 1;
+  blocks.splice(at, 0, b);
+  saveData();
+  renderGoals();
+  goalPage.querySelector(`.block[data-id="${b.id}"] .b-text`).focus();
+}
+
+// 연도 탭 · 연도 추가
+$('#yearTabs').addEventListener('click', (e) => {
+  const tab = e.target.closest('.year-tab');
+  if (!tab) return;
+  if (tab.id !== 'yearAdd') { view.goalYear = tab.dataset.year; renderGoals(); return; }
+  const next = String(Number(goalYears().at(-1)) + 1);
+  const y = (prompt('추가할 연도를 입력해 주세요 (예: 2028)', next) || '').trim();
+  if (!y) return;
+  if (!/^\d{4}$/.test(y)) { alert('연도는 숫자 4자리로 적어 주세요. (예: 2028)'); return; }
+  if (!data.goals[y]) {
+    data.goals[y] = { title: `${y} 원단 목표`, blocks: [] };
+    saveData();
+    toast(`${y}년 목표를 만들었어요`);
+  }
+  view.goalYear = y;
+  renderGoals();
+});
+
+// 글자 입력 → 바로 저장 (화면은 다시 그리지 않아 커서가 그대로)
+goalPage.addEventListener('input', (e) => {
+  const g = curGoal();
+  if (e.target.id === 'goalTitle') { g.title = e.target.value; saveData(); return; }
+  if (e.target.classList.contains('b-text')) {
+    g.blocks[blockIndex(e.target)].text = e.target.value;
+    if (e.target.tagName === 'TEXTAREA') autoGrow(e.target);
+    saveData();
+  }
+});
+goalPage.addEventListener('focusout', (e) => {
+  if (e.target.id === 'goalTitle' && !e.target.value.trim()) {
+    curGoal().title = `${view.goalYear} 원단 목표`; // 제목을 비우면 기본 제목으로
+    e.target.value = curGoal().title;
+    saveData();
+  }
+});
+
+// 체크박스 → 완료 표시
+goalPage.addEventListener('change', (e) => {
+  if (!e.target.classList.contains('b-done')) return;
+  const b = curGoal().blocks[blockIndex(e.target)];
+  b.done = e.target.checked;
+  e.target.closest('.block').classList.toggle('done', b.done);
+  saveData();
+  renderProgress();
+});
+
+// 키보드: 타이틀·체크에서 Enter → 아래에 체크 항목 추가 / 빈 체크에서 Backspace → 그 줄 지우기
+goalPage.addEventListener('keydown', (e) => {
+  if (e.isComposing) return; // 한글 입력 중
+  const t = e.target;
+  if (t.id === 'goalTitle' && e.key === 'Enter') { t.blur(); return; }
+  if (!t.classList.contains('b-text') || t.tagName === 'TEXTAREA') return;
+  const i = blockIndex(t);
+  if (e.key === 'Enter') { e.preventDefault(); addBlock('check', i); }
+  if (e.key === 'Backspace' && !t.value && curGoal().blocks[i].type === 'check') {
+    e.preventDefault();
+    const prevId = curGoal().blocks[i - 1]?.id;
+    curGoal().blocks.splice(i, 1);
+    saveData();
+    renderGoals();
+    if (prevId) {
+      const prev = goalPage.querySelector(`.block[data-id="${prevId}"] .b-text`);
+      prev.focus();
+      if (prev.setSelectionRange) prev.setSelectionRange(prev.value.length, prev.value.length);
+    }
+  }
+});
+
+// 버튼: 블록 추가 · 위/아래 이동 · 삭제 · 연도 삭제
+goalPage.addEventListener('click', (e) => {
+  const add = e.target.closest('[data-add]');
+  if (add) { addBlock(add.dataset.add); return; }
+
+  const move = e.target.closest('[data-move]');
+  if (move) {
+    const blocks = curGoal().blocks;
+    const i = blockIndex(move);
+    const j = i + Number(move.dataset.move);
+    if (j < 0 || j >= blocks.length) return;
+    [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
+    saveData();
+    renderGoals();
+    goalPage.querySelector(`.block[data-id="${blocks[j].id}"] [data-move="${move.dataset.move}"]`).focus();
+    return;
+  }
+
+  if (e.target.closest('.b-del')) {
+    const blocks = curGoal().blocks;
+    const i = blockIndex(e.target);
+    const b = blocks[i];
+    const josa = b.type === 'heading' ? '을' : '를'; // 타이틀'을' / 메모·체크박스'를'
+    if (b.text.trim() && !confirm(`이 ${BLOCK_LABEL[b.type]}${josa} 지울까요?\n"${b.text.trim().slice(0, 40)}"`)) return;
+    blocks.splice(i, 1);
+    saveData();
+    renderGoals();
+    return;
+  }
+
+  if (e.target.id === 'yearDelete') {
+    const y = view.goalYear;
+    const last = goalYears().length === 1; // 연도가 하나뿐이면 지운 뒤 빈 페이지로 다시 시작
+    const msg = last
+      ? `${y}년 목표의 제목과 모든 블록을 지우고 빈 페이지로 다시 시작할까요?\n되돌릴 수 없어요.`
+      : `${y}년 목표 페이지를 통째로 지울까요?\n제목과 모든 블록이 지워지고 되돌릴 수 없어요.`;
+    if (!confirm(msg)) return;
+    delete data.goals[y];
+    view.goalYear = null;
+    saveData();
+    renderGoals();
+    toast(last ? `${y}년 목표를 비웠어요` : `${y}년 목표를 지웠어요`);
+  }
+});
+
+/* =========================================================
+   기록 (왼쪽 미니 캘린더 + 노트 다이어리)
+   data.records = { '2026-11-28': [ { id, createdAt, html, draw, chips, photos, tags, h } ] }
+   - html  : 글 (글씨 크기·색·굵게 포함)
+   - draw  : 펜·형광펜·도형 (NOTE_W 너비 기준 좌표라 화면 크기가 달라도 같은 비율로 보임)
+   - chips : 메모칩 { id, x, y, text, bg }
+   - photos: 사진 { id, x, y, w, r(세로/가로 비율) } — 사진 파일은 브라우저 사진 저장소(IndexedDB)에
+   - 저장된 기록은 '보기' 상태, [수정]을 누르면 고칠 수 있고 [저장]/[취소]로 끝냄
+   ========================================================= */
+const NOTE_W = 760;        // 그림 좌표의 기준 너비
+const NOTE_MIN_H = 560;    // 새 노트 종이 높이 (기준 좌표)
+const PAPER_STEP = 240;    // 늘리기·줄이기 한 번에 바뀌는 높이
+// 글씨·그림 색 (검정 다음 색 계열 순서: 빨강·분홍 → 주황·피치 → 노랑 → 브라운 → 초록 → 파랑 → 보라 → 밝은 무채색)
+const PEN_PALETTE = [
+  ['#2c2c2a', '검정'],
+  ['#e24b4a', '빨강'], ['#ffc2d4', '진분홍'],
+  ['#d9822b', '주황'], ['#f4b9a0', '살구'], ['#ffd3b8', '피치'],
+  ['#ffd98a', '버터'],
+  ['#c9a98f', '모카'],
+  ['#1d9e75', '초록'], ['#a8ebcf', '진민트'],
+  ['#378add', '파랑'], ['#a5d8f3', '하늘'],
+  ['#7f77dd', '보라'], ['#d4c2f0', '라벤더'],
+  ['#cdc8bc', '그레이지'], ['#f6f5f1', '아이보리'], ['#ffffff', '흰색'],
+];
+const PEN_COLORS = PEN_PALETTE.map(([c]) => c);
+const CHIP_COLORS = ['#faeeda', '#e1f5ee', '#fbeaf0', '#e6f1fb'];
+const rec = {
+  tool: 'text', color: PEN_COLORS[0], size: 16, width: 4,
+  editId: null,   // 지금 수정 중인 기록
+  isNew: false,   // 새로 쓰는 기록인지 (취소하면 없어짐)
+  snap: null,     // 수정 시작할 때 모습 (취소하면 이걸로 되돌림)
+  undo: {}, range: null,
+};
+view.recDate = todayYmd();
+view.recYear = now.getFullYear();
+view.recMonth = now.getMonth();
+const recBody = $('#recBody');
+
+const dayNotes = (ds = view.recDate) => data.records[ds] || [];
+const noteById = (id) => dayNotes().find((n) => n.id === id);
+const noteEl = (id) => recBody.querySelector(`.note[data-id="${id}"]`);
+const editingNote = () => (rec.editId ? noteById(rec.editId) : null);
+const round1 = (n) => Math.round(n * 10) / 10;
+const fixNote = (n) => { n.draw = n.draw || []; n.chips = n.chips || []; n.photos = n.photos || []; n.tags = n.tags || []; return n; };
+
+function newNote(ds) {
+  const n = { id: newId(), createdAt: new Date().toISOString(), html: '', draw: [], chips: [], photos: [], tags: [], h: NOTE_MIN_H };
+  (data.records[ds] = data.records[ds] || []).push(n);
+  saveData();
+  return n;
+}
+function isEmptyNote(n) {
+  const text = (n.html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+  return !text && !(n.draw || []).length && !(n.chips || []).length && !(n.photos || []).length && !(n.tags || []).length;
+}
+function removeNote(ds, id) {
+  data.records[ds] = (data.records[ds] || []).filter((x) => x.id !== id);
+  if (!data.records[ds].length) delete data.records[ds];
+}
+// 아무것도 안 쓴 노트는 지움
+function pruneEmptyNotes() {
+  let changed = false;
+  for (const [ds, list] of Object.entries(data.records)) {
+    const kept = list.filter((n) => n.id === rec.editId || !isEmptyNote(n));
+    if (kept.length !== list.length) changed = true;
+    if (kept.length) data.records[ds] = kept; else delete data.records[ds];
+  }
+  if (changed) saveData();
+}
+// 날짜 열기 (수정 중이던 기록은 저장하고 닫음)
+function openRecordDay(ds) {
+  if (rec.editId) finishEdit(true);
+  pruneEmptyNotes();
+  view.recDate = ds;
+  const d = parseYmd(ds);
+  view.recYear = d.getFullYear();
+  view.recMonth = d.getMonth();
+}
+// 백업에서 불러온 글에 위험한 코드가 섞여 있지 않게
+const cleanHtml = (h) => String(h || '')
+  .replace(/<(script|style|iframe|object|embed)[\s\S]*?<\/\1>/gi, '')
+  .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+
+/* ---------- 수정 시작 · 저장 · 취소 ---------- */
+function startEdit(n, isNew = false) {
+  if (rec.editId && rec.editId !== n.id) finishEdit(true);
+  fixNote(n);
+  rec.editId = n.id;
+  rec.isNew = isNew;
+  rec.snap = JSON.stringify(n);
+  rec.undo[n.id] = [];
+  renderRecords();
+  const el = noteEl(n.id);
+  el.scrollIntoView({ block: 'nearest' });
+  const text = el.querySelector('.note-text');
+  text.focus();
+  const sel = window.getSelection();
+  sel.selectAllChildren(text);
+  sel.collapseToEnd();
+}
+function finishEdit(save) {
+  const n = editingNote();
+  const id = rec.editId;
+  rec.editId = null;
+  if (!n) return;
+  // 키워드 칸에 쓰다 만 글이 있으면 키워드로
+  const tagInput = noteEl(id)?.querySelector('.tag-input');
+  if (save && tagInput && tagInput.value.trim()) {
+    n.tags.push(...tagInput.value.split(',').map((s) => s.trim().replace(/^#/, '')).filter(Boolean)
+      .filter((w) => !n.tags.some((t) => t.toLowerCase() === w.toLowerCase())));
+  }
+  if (!save) {
+    if (rec.isNew) removeNote(view.recDate, id);
+    else Object.assign(n, JSON.parse(rec.snap));
+  } else if (isEmptyNote(n)) {
+    removeNote(view.recDate, id);
+    toast('내용이 없어서 기록을 만들지 않았어요');
+  } else {
+    toast('저장했어요');
+  }
+  rec.snap = null;
+  rec.isNew = false;
+  clearTimeout(saveTimer);
+  saveData();
+  cleanupPhotos();
+}
+
+/* ---------- 그리기 ---------- */
+function renderRecords() {
+  // 작은 카테고리바: 노트 / 키워드
+  document.querySelectorAll('.rec-tab').forEach((t) => t.classList.toggle('active', t.dataset.rectab === view.recTab));
+  $('#recNoteView').hidden = view.recTab !== 'note';
+  $('#recKeyView').hidden = view.recTab !== 'keyword';
+  if (view.recTab === 'keyword') { renderKeywords(); return; }
+  renderRecCal();
+  renderNotes();
+  syncToolbar();
+}
+
+// 왼쪽 위 미니 캘린더 (날짜만, 기록 있는 날은 동그라미)
+function renderRecCal() {
+  const y = view.recYear, m = view.recMonth;
+  $('#recMonthTitle').textContent = `${y}. ${pad(m + 1)}`;
+  const first = new Date(y, m, 1).getDay();
+  const last = new Date(y, m + 1, 0).getDate();
+  const today = todayYmd();
+  let html = DOW.map((d, i) => `<span class="rc-dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</span>`).join('');
+  html += '<span></span>'.repeat(first);
+  for (let d = 1; d <= last; d++) {
+    const ds = `${y}-${pad(m + 1)}-${pad(d)}`;
+    const dow = (first + d - 1) % 7;
+    const has = dayNotes(ds).some((n) => !isEmptyNote(n));
+    const cls = ['rc-day', dow === 0 && 'sun', dow === 6 && 'sat', HOLIDAYS[ds] && 'holiday',
+      ds === today && 'today', ds === view.recDate && 'sel', has && 'has'].filter(Boolean).join(' ');
+    html += `<button type="button" class="${cls}" data-date="${ds}" title="${m + 1}월 ${d}일${has ? ' · 기록 있음' : ''}">${d}</button>`;
+  }
+  $('#recCal').innerHTML = html;
+}
+
+function renderNotes() {
+  const notes = dayNotes().map(fixNote);
+  const d = parseYmd(view.recDate);
+  const count = notes.filter((n) => !isEmptyNote(n)).length;
+  const label = `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  recBody.innerHTML = `
+    <div class="rec-day-head">
+      <b>${label} (${DOW[d.getDay()]})</b>
+      <span id="recCount">${count ? `기록 ${count}장` : '아직 기록이 없어요'}</span>
+      ${notes.length ? '<button type="button" class="btn btn-small" id="recNew">＋ 새 기록 쓰기</button>' : ''}
+    </div>
+    ${notes.length ? notes.map(noteHtml).join('') : `<div class="rec-empty">${label}의 기록이 없어요.<br>
+      <button type="button" class="btn btn-primary" id="recNew">＋ 이 날 기록 쓰기</button></div>`}`;
+  notes.forEach(layoutNote);
+}
+
+function noteHtml(n) {
+  const d = parseYmd(view.recDate);
+  const c = new Date(n.createdAt);
+  const time = c.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+  // 다른 날에 쓴 기록이면 쓴 날짜도 같이 보여 줌
+  const when = toYmd(c) === view.recDate ? `${time} 기록` : `${c.getMonth() + 1}/${c.getDate()} ${time} 기록`;
+  const editing = n.id === rec.editId;
+  const actions = editing
+    ? `<button type="button" class="btn note-cancel">취소</button><button type="button" class="btn btn-primary note-save">저장</button>`
+    : `<button type="button" class="btn note-edit">✏️ 수정</button><button type="button" class="btn btn-danger-text note-del">삭제</button>`;
+  return `<article class="note ${editing ? 'editing' : ''}" data-id="${n.id}">
+    <header class="note-head">
+      <span class="note-date">${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${DOW[d.getDay()]}요일</span>
+      <span class="note-time">🕒 ${when}</span>
+      <span class="note-actions">${actions}</span>
+    </header>
+    ${editing || n.tags.length ? `<div class="note-tags">${tagsHtml(n, editing)}</div>` : ''}
+    <div class="note-paper">
+      <div class="note-text" contenteditable="${editing}" spellcheck="false" data-ph="${editing ? '여기에 자유롭게 적어 보세요' : ''}">${cleanHtml(n.html)}</div>
+      <div class="note-photos"></div>
+      <svg class="note-draw" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+      <div class="note-chips"></div>
+    </div>
+    ${editing ? `<div class="note-foot">
+      <button type="button" class="note-shrink">↑ 종이 줄이기</button>
+      <button type="button" class="note-grow">↓ 종이 늘리기</button>
+    </div>` : ''}
+  </article>`;
+}
+
+// 노트 키워드: 수정할 때는 ✕와 입력칸, 볼 때는 키워드만
+function tagsHtml(n, editing = n.id === rec.editId) {
+  return n.tags.map((t, i) =>
+    `<span class="tag">#${esc(t)}${editing ? `<button type="button" class="tag-del" data-tag-i="${i}" aria-label="${esc(t)} 키워드 지우기">✕</button>` : ''}</span>`).join('') +
+    (editing ? `<input type="text" class="tag-input" maxlength="20" placeholder="${n.tags.length ? '키워드 추가' : '키워드 입력 후 Enter (쉼표로 여러 개)'}" aria-label="키워드 추가" />` : '');
+}
+// 입력칸의 글을 키워드로 추가 (쉼표로 나눔, 같은 키워드는 한 번만)
+function addTags(input, focus = true) {
+  const el = input.closest('.note');
+  const n = noteById(el.dataset.id);
+  const words = input.value.split(',').map((s) => s.trim().replace(/^#/, '')).filter(Boolean);
+  input.value = '';
+  if (!words.length) return;
+  for (const w of words) {
+    if (!n.tags.some((t) => t.toLowerCase() === w.toLowerCase())) n.tags.push(w.slice(0, 20));
+  }
+  saveData();
+  renderTags(el, n, focus);
+}
+function renderTags(el, n, focus) {
+  el.querySelector('.note-tags').innerHTML = tagsHtml(n);
+  if (focus) el.querySelector('.tag-input').focus();
+  refreshRecCount();
+}
+
+// 종이 높이·사진·그림·메모칩 위치를 지금 화면 너비에 맞춰 다시 배치
+function layoutNote(n) {
+  const el = noteEl(n.id);
+  if (!el) return;
+  const editing = n.id === rec.editId;
+  fitPaper(el, n);
+  const s = scaleOf(el);
+  el.querySelector('.note-photos').innerHTML = n.photos.map((p) => photoHtml(p, editing)).join('');
+  el.querySelectorAll('.photo').forEach((pEl) => {
+    const p = n.photos.find((x) => x.id === pEl.dataset.photo);
+    placePhoto(pEl, p, s);
+    loadPhotoInto(pEl, p.id);
+  });
+  el.querySelector('.note-draw').innerHTML = n.draw.map(drawSvg).join('');
+  el.querySelector('.note-chips').innerHTML = n.chips.map((c) => chipHtml(c, editing)).join('');
+  el.querySelectorAll('.chip').forEach((chipEl) => {
+    placeChip(chipEl, n.chips.find((c) => c.id === chipEl.dataset.chip), s);
+    autoGrow(chipEl.querySelector('textarea'));
+  });
+}
+const scaleOf = (el) => (el.querySelector('.note-paper').clientWidth || NOTE_W) / NOTE_W;
+// 글·그림·메모칩·사진이 있는 가장 아래 (기준 좌표)
+function contentBottom(el, n) {
+  const s = scaleOf(el);
+  const text = el.querySelector('.note-text');
+  text.style.minHeight = '0';
+  const textH = text.offsetHeight / s;
+  text.style.minHeight = '';
+  return Math.max(textH + 30,
+    ...n.draw.map(itemBottom).map((b) => b + 20),
+    ...n.chips.map((c) => c.y + Math.max(120, (c.shape === 'circle' ? 1.05 : 0.75) * (c.w || CHIP_W))),
+    ...n.photos.map((p) => p.y + p.w * p.r + 20));
+}
+function fitPaper(el, n) {
+  const s = scaleOf(el);
+  const h = Math.max(n.h, contentBottom(el, n)) * s;
+  el.querySelector('.note-paper').style.height = `${h}px`;
+  el.querySelector('.note-draw').setAttribute('viewBox', `0 0 ${NOTE_W} ${round1(h / s)}`);
+}
+// 메모칩 색 · 모양
+// 색 계열 순서: 분홍·빨강 → 주황·피치 → 노랑 → 브라운 → 초록 → 파랑 → 보라 → 무채색
+const MEMO_COLORS = [
+  ['#fbeaf0', '분홍'], ['#ffc2d4', '진분홍'], ['#f7c1c1', '빨강'],
+  ['#fde2c8', '주황'], ['#ffd3b8', '피치'], ['#f4b9a0', '살구'],
+  ['#faeeda', '노랑'], ['#ffd98a', '버터'],
+  ['#c9a98f', '모카'],
+  ['#eaf3de', '연두'], ['#e1f5ee', '민트'], ['#a8ebcf', '진민트'],
+  ['#e6f1fb', '파랑'], ['#a5d8f3', '하늘'],
+  ['#eeedfe', '보라'], ['#d4c2f0', '라벤더'],
+  ['#ffffff', '흰색'], ['#f6f5f1', '아이보리'], ['#f1efe8', '회색'], ['#cdc8bc', '그레이지'],
+];
+const MEMO_SHAPES = [
+  ['note', '▢', '메모지'], ['round', '▭', '둥근 칸'], ['circle', '◯', '동그라미'],
+  ['bubble', '💬', '말풍선'], ['tape', '🎞️', '테이프'], ['fold', '◪', '접힌 종이'],
+];
+const CHIP_W = 180; // 메모칩 기본 너비 (기준 좌표)
+const chipFont = (c, s) => Math.min(30, Math.max(11, 13 * ((c.w || CHIP_W) / CHIP_W) * Math.max(s, 0.75)));
+
+function placeChip(chipEl, c, s) {
+  const w = Math.max(70, (c.w || CHIP_W) * s);
+  chipEl.style.left = `${c.x * s}px`;
+  chipEl.style.top = `${c.y * s}px`;
+  chipEl.style.width = `${w}px`;
+  chipEl.style.height = c.shape === 'circle' ? `${w}px` : '';
+  chipEl.style.setProperty('--chip-bg', c.bg);
+  chipEl.style.fontSize = `${chipFont(c, s)}px`;
+  chipEl.className = chipEl.className.replace(/\bshape-\w+/g, '').trim() + ` shape-${c.shape || 'note'}`;
+}
+function chipHtml(c, editing) {
+  const panel = editing ? `<div class="chip-panel" hidden>
+      <div class="cp-row cp-colors">${MEMO_COLORS.map(([bg, name]) =>
+        `<button type="button" class="cp-color ${bg === c.bg ? 'on' : ''}" data-bg="${bg}" style="background:${bg}" title="${name}"></button>`).join('')}</div>
+      <div class="cp-row">${MEMO_SHAPES.map(([key, icon, name]) =>
+        `<button type="button" class="cp-shape ${key === (c.shape || 'note') ? 'on' : ''}" data-shape="${key}" title="${name}">${icon}</button>`).join('')}</div>
+    </div>` : '';
+  return `<div class="chip shape-${c.shape || 'note'}" data-chip="${c.id}">
+    <div class="chip-bar" ${editing ? 'title="끌어서 옮기기"' : ''}><span class="grip">${editing ? '⠿' : ''}</span>
+      ${editing ? `<button type="button" class="chip-color" title="색·모양 바꾸기">🎨</button>
+      <button type="button" class="chip-del" title="메모칩 지우기">✕</button>` : ''}</div>
+    ${panel}
+    <textarea rows="2" placeholder="메모를 적어요" ${editing ? '' : 'readonly'}>${esc(c.text)}</textarea>
+    ${editing ? '<span class="chip-resize" title="크기 조절"></span>' : ''}
+  </div>`;
+}
+function placePhoto(pEl, p, s) {
+  pEl.style.left = `${p.x * s}px`;
+  pEl.style.top = `${p.y * s}px`;
+  pEl.style.width = `${p.w * s}px`;
+  pEl.style.height = `${p.w * p.r * s}px`;
+}
+function photoHtml(p, editing) {
+  return `<div class="photo" data-photo="${p.id}" ${editing ? 'title="끌어서 옮기기 · 모서리로 크기 조절"' : 'title="크게 보기"'}>
+    <img alt="첨부 사진" draggable="false" />
+    ${editing ? '<button type="button" class="photo-del" title="사진 빼기">✕</button><span class="photo-resize" title="크기 조절"></span>' : ''}
+  </div>`;
+}
+
+/* ---------- 사진 저장소 (IndexedDB: 사진처럼 큰 파일도 넉넉히 저장) ---------- */
+const photoDB = (() => {
+  let dbp;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('myPagePhotos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('photos');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const run = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('photos', mode);
+      const req = fn(t.objectStore('photos'));
+      t.oncomplete = () => res(req && req.result);
+      t.onerror = () => rej(t.error);
+    });
+  };
+  return {
+    put: (id, blob) => run('readwrite', (s) => s.put(blob, id)),
+    get: (id) => run('readonly', (s) => s.get(id)),
+    del: (id) => run('readwrite', (s) => s.delete(id)),
+    keys: () => run('readonly', (s) => s.getAllKeys()),
+  };
+})();
+const photoUrls = new Map(); // 사진 id → 화면에 보여줄 주소
+async function photoUrl(id) {
+  if (photoUrls.has(id)) return photoUrls.get(id);
+  const blob = await photoDB.get(id).catch(() => null);
+  const url = blob ? URL.createObjectURL(blob) : '';
+  photoUrls.set(id, url);
+  return url;
+}
+function loadPhotoInto(pEl, id) {
+  photoUrl(id).then((url) => {
+    if (url) pEl.querySelector('img').src = url;
+    else pEl.querySelector('img').outerHTML = '<div class="photo-missing">사진을 찾을 수 없어요</div>';
+  });
+}
+// 큰 사진은 줄여서 저장 (긴 쪽 1280px, JPEG)
+async function shrinkImage(file, max = 1280) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * k));
+    const h = Math.max(1, Math.round(img.naturalHeight * k));
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.85));
+    return { blob, ratio: h / w };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+async function addPhotos(files) {
+  const n = editingNote();
+  if (!n || !files.length) return;
+  const el = noteEl(n.id);
+  const s = scaleOf(el);
+  const paper = el.querySelector('.note-paper').getBoundingClientRect();
+  const body = recBody.getBoundingClientRect();
+  // 글을 가리지 않게 글 아래(또는 지금 보이는 곳)에 놓음
+  const text = el.querySelector('.note-text');
+  text.style.minHeight = '0';
+  const textBottom = text.offsetHeight / s + 6;
+  text.style.minHeight = '';
+  let y = Math.max(10, textBottom, (Math.max(body.top, paper.top) + 20 - paper.top) / s);
+  pushUndo(n);
+  let added = 0;
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) continue;
+    try {
+      const { blob, ratio } = await shrinkImage(file);
+      const id = newId();
+      await photoDB.put(id, blob);
+      const w = Math.min(320, NOTE_W - 120);
+      n.photos.push({ id, x: round1(60 + (added % 3) * 30), y: round1(y), w, r: round1(ratio * 1000) / 1000 });
+      y += w * ratio + 16;
+      added++;
+    } catch (err) {
+      toast('사진을 넣지 못했어요. 다른 사진으로 해 보세요');
+    }
+  }
+  if (!added) { rec.undo[n.id].pop(); return; }
+  saveData();
+  layoutNote(n);
+  refreshRecCount();
+  toast(`사진 ${added}장을 넣었어요`);
+}
+// 어떤 기록에도 쓰이지 않는 사진 파일은 지움
+async function cleanupPhotos() {
+  if (rec.editId) return; // 수정 중엔 되돌리기에 필요할 수 있어서 건너뜀
+  try {
+    const used = new Set();
+    for (const list of Object.values(data.records)) for (const n of list) for (const p of n.photos || []) used.add(p.id);
+    for (const id of await photoDB.keys()) {
+      if (!used.has(id)) {
+        await photoDB.del(id);
+        if (photoUrls.get(id)) URL.revokeObjectURL(photoUrls.get(id));
+        photoUrls.delete(id);
+      }
+    }
+  } catch (e) { /* 사진 저장소를 못 쓰는 브라우저면 넘어감 */ }
+}
+
+/* 그림 한 개 → SVG */
+function drawSvg(it, i) {
+  const common = `data-i="${i}" fill="none" stroke="${it.c}" stroke-width="${it.w}" stroke-linecap="round" stroke-linejoin="round"`;
+  if (it.t === 'path') {
+    const p = it.p;
+    let d = `M${p[0]} ${p[1]}`;
+    for (let k = 2; k < p.length; k += 2) d += ` L${p[k]} ${p[k + 1]}`;
+    return `<path ${common} d="${d}"${it.hl ? ' stroke-opacity="0.35"' : ''}/>`;
+  }
+  const x = Math.min(it.x1, it.x2), y = Math.min(it.y1, it.y2);
+  const w = Math.abs(it.x2 - it.x1), h = Math.abs(it.y2 - it.y1);
+  if (it.t === 'rect') return `<rect ${common} x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>`;
+  if (it.t === 'ellipse') return `<ellipse ${common} cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}"/>`;
+  // 화살표: 선 + 끝의 꺾쇠
+  const ang = Math.atan2(it.y2 - it.y1, it.x2 - it.x1);
+  const len = 10 + it.w * 2;
+  const a1 = ang + Math.PI * 0.85, a2 = ang - Math.PI * 0.85;
+  const head = `M${round1(it.x2 + len * Math.cos(a1))} ${round1(it.y2 + len * Math.sin(a1))} L${it.x2} ${it.y2} L${round1(it.x2 + len * Math.cos(a2))} ${round1(it.y2 + len * Math.sin(a2))}`;
+  return `<path ${common} d="M${it.x1} ${it.y1} L${it.x2} ${it.y2} ${head}"/>`;
+}
+const itemBottom = (it) => (it.t === 'path' ? Math.max(...it.p.filter((_, k) => k % 2)) : Math.max(it.y1, it.y2));
+
+/* 지우개: 그 점 가까이에 있는 그림을 찾음 */
+function segDist(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const t = dx || dy ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy))) : 0;
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+function hitItem(it, x, y, tol) {
+  tol += it.w / 2;
+  if (it.t === 'path') {
+    const p = it.p;
+    if (p.length === 2) return Math.hypot(x - p[0], y - p[1]) <= tol;
+    for (let k = 0; k < p.length - 2; k += 2) if (segDist(x, y, p[k], p[k + 1], p[k + 2], p[k + 3]) <= tol) return true;
+    return false;
+  }
+  const x1 = Math.min(it.x1, it.x2), x2 = Math.max(it.x1, it.x2), y1 = Math.min(it.y1, it.y2), y2 = Math.max(it.y1, it.y2);
+  if (it.t === 'rect') {
+    return [[x1, y1, x2, y1], [x2, y1, x2, y2], [x2, y2, x1, y2], [x1, y2, x1, y1]].some((s) => segDist(x, y, ...s) <= tol);
+  }
+  if (it.t === 'ellipse') {
+    const rx = (x2 - x1) / 2 || 1, ry = (y2 - y1) / 2 || 1;
+    const r = Math.hypot((x - x1 - rx) / rx, (y - y1 - ry) / ry);
+    return Math.abs(r - 1) * Math.min(rx, ry) <= tol;
+  }
+  return segDist(x, y, it.x1, it.y1, it.x2, it.y2) <= tol;
+}
+
+/* 되돌리기 (그림·메모칩·사진) */
+function pushUndo(n) {
+  const stack = (rec.undo[n.id] = rec.undo[n.id] || []);
+  stack.push(JSON.stringify({ draw: n.draw, chips: n.chips, photos: n.photos, h: n.h }));
+  if (stack.length > 50) stack.shift();
+}
+function undoNote() {
+  const n = editingNote();
+  const stack = n && rec.undo[n.id];
+  if (!stack || !stack.length) { toast('되돌릴 그림·메모칩·사진이 없어요'); return; }
+  Object.assign(n, JSON.parse(stack.pop()));
+  saveData();
+  layoutNote(n);
+  refreshRecCount();
+}
+
+/* ---------- 도구 모음 ---------- */
+$('#recColors').innerHTML = PEN_PALETTE.map(([c, name]) =>
+  `<button type="button" class="rt-color" data-color="${c}" style="background:${c}" title="${name}"></button>`).join('');
+
+function syncToolbar() {
+  // 기록을 쓰거나 고칠 때만 도구 모음이 보임
+  $('#recToolbar').hidden = !editingNote();
+  if (!editingNote()) $('#recPalette').hidden = true;
+  document.querySelectorAll('#recToolbar [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === rec.tool));
+  // 지금 색: 툴바 버튼의 동그라미 + 팔레트에서 표시
+  $('#recColorCur').style.background = rec.color;
+  document.querySelectorAll('#recColors .rt-color').forEach((b) => b.classList.toggle('on', b.dataset.color === rec.color));
+  const isCustom = !PEN_COLORS.includes(rec.color);
+  $('#recCustomCur').style.background = isCustom ? rec.color : '';
+  $('#recCustomCur').classList.toggle('on', isCustom);
+  const drawTool = rec.tool !== 'text';
+  recBody.classList.toggle('mode-text', !drawTool);
+  recBody.classList.toggle('mode-draw', drawTool);
+  recBody.classList.toggle('mode-eraser', rec.tool === 'eraser');
+  // 글씨 도구일 때는 글씨 크기·굵게, 그리기 도구일 때는 펜 굵기만 보이게
+  $('#recSize').hidden = drawTool;
+  $('#recBold').hidden = drawTool;
+  $('#recWidth').hidden = !drawTool || rec.tool === 'eraser';
+}
+
+// 툴바 버튼을 눌러도 글에서 고른 부분(선택)이 풀리지 않게
+$('#recToolbar').addEventListener('mousedown', (e) => {
+  if (e.target.closest('button')) e.preventDefault();
+});
+$('#recPalette').addEventListener('mousedown', (e) => {
+  if (e.target.closest('button')) e.preventDefault();
+});
+// 색 팔레트 열기 (툴바 버튼 바로 아래에)
+function togglePalette() {
+  const pal = $('#recPalette');
+  if (!pal.hidden) { pal.hidden = true; return; }
+  const btn = $('#recColorBtn').getBoundingClientRect();
+  const main = pal.parentElement.getBoundingClientRect();
+  pal.hidden = false;
+  const left = Math.min(btn.left - main.left, main.width - pal.offsetWidth - 8);
+  pal.style.left = `${Math.max(8, left)}px`;
+  pal.style.top = `${btn.bottom - main.top + 4}px`;
+}
+$('#recPalette').addEventListener('click', (e) => {
+  const color = e.target.closest('.rt-color');
+  if (!color) return;
+  rec.color = color.dataset.color;
+  syncToolbar();
+  $('#recPalette').hidden = true;
+  formatText('foreColor', rec.color, true); // 글을 쓰는 중이 아니면 그리기 색만 바뀜
+});
+// 팔레트 바깥을 누르면 닫힘
+document.addEventListener('pointerdown', (e) => {
+  const pal = $('#recPalette');
+  if (!pal.hidden && !pal.contains(e.target) && !e.target.closest('#recColorBtn')) pal.hidden = true;
+});
+// 이 위치(글자·칸)가 노트 글 안인지
+const inNoteText = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('.note-text') || null;
+// 글에서 고른 부분을 기억 (글씨 크기 목록을 열면 선택이 풀리기 때문)
+document.addEventListener('selectionchange', () => {
+  const sel = window.getSelection();
+  if (sel.rangeCount && sel.anchorNode && inNoteText(sel.anchorNode)) {
+    rec.range = sel.getRangeAt(0).cloneRange();
+  }
+});
+function restoreRange() {
+  if (!rec.range) return false;
+  const text = inNoteText(rec.range.startContainer);
+  if (!text || !text.isConnected || text.contentEditable !== 'true') return false;
+  text.focus();
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(rec.range);
+  return true;
+}
+// 글이 바뀌었으면 저장 (execCommand로 바꾼 뒤에도 호출)
+function saveNoteText(textEl) {
+  const el = textEl.closest('.note');
+  const n = noteById(el.dataset.id);
+  if (!n) return;
+  // execCommand가 만든 <font size="7">을 지금 고른 글씨 크기로 바꿈
+  textEl.querySelectorAll('font[size="7"]').forEach((f) => {
+    const span = document.createElement('span');
+    span.style.fontSize = `${rec.size}px`;
+    span.innerHTML = f.innerHTML;
+    f.replaceWith(span);
+  });
+  n.html = textEl.innerHTML;
+  fitPaper(el, n);
+  saveSoon();
+}
+let saveTimer;
+function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveData, 300); refreshRecCount(); }
+// 그 날 기록 장 수와 미니 캘린더의 동그라미를 바로 고침 (화면 전체를 다시 그리지 않고)
+function refreshRecCount() {
+  const count = dayNotes().filter((n) => !isEmptyNote(n)).length;
+  const span = $('#recCount');
+  if (span) span.textContent = count ? `기록 ${count}장` : '아직 기록이 없어요';
+  const day = document.querySelector(`#recCal .rc-day[data-date="${view.recDate}"]`);
+  if (day) day.classList.toggle('has', count > 0);
+}
+
+function formatText(cmd, value, quiet = false) {
+  if (rec.tool !== 'text') return;
+  const active = document.activeElement?.closest?.('.note-text[contenteditable="true"]');
+  if (!active && !restoreRange()) { if (!quiet) toast('먼저 글을 쓰거나 바꿀 글자를 골라 주세요'); return; }
+  document.execCommand('styleWithCSS', false, cmd !== 'fontSize');
+  document.execCommand(cmd, false, value);
+  const textEl = document.activeElement?.closest?.('.note-text');
+  if (textEl) saveNoteText(textEl);
+}
+
+$('#recToolbar').addEventListener('click', (e) => {
+  const tool = e.target.closest('[data-tool]');
+  if (tool) { rec.tool = tool.dataset.tool; syncToolbar(); return; }
+  if (e.target.closest('#recColorBtn')) { togglePalette(); return; }
+  if (e.target.closest('#recBold')) { formatText('bold'); return; }
+  if (e.target.closest('#recChip')) { addChip(); return; }
+  if (e.target.closest('#recPhoto')) { $('#recPhotoFile').click(); return; }
+  if (e.target.closest('#recUndo')) undoNote();
+});
+$('#recPhotoFile').addEventListener('change', (e) => {
+  const files = [...e.target.files];
+  e.target.value = ''; // 같은 사진을 다시 골라도 되게
+  addPhotos(files);
+});
+$('#recColorPick').addEventListener('input', (e) => {
+  rec.color = e.target.value;
+  syncToolbar();
+});
+$('#recColorPick').addEventListener('change', () => {
+  $('#recPalette').hidden = true;
+  formatText('foreColor', rec.color, true);
+});
+$('#recSize').addEventListener('change', (e) => {
+  rec.size = Number(e.target.value);
+  formatText('fontSize', '7');
+});
+$('#recWidth').addEventListener('change', (e) => { rec.width = Number(e.target.value); });
+
+/* ---------- 미니 캘린더 ---------- */
+$('#recCal').addEventListener('click', (e) => {
+  const day = e.target.closest('.rc-day');
+  if (!day) return;
+  openRecordDay(day.dataset.date);
+  renderRecords();
+});
+function moveRecMonth(delta) {
+  const d = new Date(view.recYear, view.recMonth + delta, 1);
+  view.recYear = d.getFullYear();
+  view.recMonth = d.getMonth();
+  renderRecCal();
+}
+$('#recPrev').addEventListener('click', () => moveRecMonth(-1));
+$('#recNext').addEventListener('click', () => moveRecMonth(1));
+$('#recToday').addEventListener('click', () => { openRecordDay(todayYmd()); renderRecords(); });
+
+/* ---------- 노트: 글쓰기 · 키워드 ---------- */
+recBody.addEventListener('input', (e) => {
+  const text = e.target.closest('.note-text');
+  if (text) { saveNoteText(text); return; }
+  const ta = e.target.closest('.chip textarea');
+  if (ta) {
+    const n = noteById(ta.closest('.note').dataset.id);
+    n.chips.find((c) => c.id === ta.closest('.chip').dataset.chip).text = ta.value;
+    autoGrow(ta);
+    saveSoon();
+    return;
+  }
+  // 키워드 칸: 쉼표를 치면 바로 키워드로 (한글 입력 중에도 쉼표는 글자가 확정된 뒤 들어옴)
+  const tagInput = e.target.closest('.tag-input');
+  if (tagInput && tagInput.value.includes(',')) addTags(tagInput);
+});
+recBody.addEventListener('keydown', (e) => {
+  const input = e.target.closest('.tag-input');
+  if (!input || e.isComposing) return;
+  if (e.key === 'Enter') { e.preventDefault(); addTags(input); }
+  // 빈 칸에서 Backspace → 마지막 키워드 지우기
+  if (e.key === 'Backspace' && !input.value) {
+    const el = input.closest('.note');
+    const n = noteById(el.dataset.id);
+    if (!n.tags.length) return;
+    e.preventDefault();
+    n.tags.pop();
+    saveData();
+    renderTags(el, n, true);
+  }
+});
+// 붙여넣기는 글자만 (다른 사이트의 큰 그림·서식이 딸려오지 않게)
+recBody.addEventListener('paste', (e) => {
+  if (!e.target.closest('.note-text')) return;
+  e.preventDefault();
+  document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+});
+recBody.addEventListener('focusout', (e) => {
+  // 키워드 칸을 벗어나면 쓰던 키워드도 추가
+  const input = e.target.closest('.tag-input');
+  if (input && input.value.trim()) addTags(input, false);
+  clearTimeout(saveTimer);
+  saveData();
+});
+
+/* ---------- 노트: 버튼 ---------- */
+recBody.addEventListener('click', (e) => {
+  if (e.target.closest('#recNew')) {
+    if (rec.editId) finishEdit(true);
+    startEdit(newNote(view.recDate), true);
+    return;
+  }
+  const el = e.target.closest('.note');
+  if (!el) return;
+  const n = noteById(el.dataset.id);
+
+  if (e.target.closest('.note-edit')) { startEdit(n); return; }
+  if (e.target.closest('.note-save')) { finishEdit(true); renderRecords(); return; }
+  if (e.target.closest('.note-cancel')) {
+    const changed = JSON.stringify(n) !== rec.snap;
+    if (changed && !confirm(rec.isNew ? '쓰던 기록을 버릴까요?' : '고친 내용을 버리고 전으로 되돌릴까요?')) return;
+    finishEdit(false);
+    renderRecords();
+    return;
+  }
+  if (e.target.closest('.note-del')) {
+    if (!confirm('이 기록을 지울까요? 글·그림·메모칩·사진이 모두 지워지고 되돌릴 수 없어요.')) return;
+    removeNote(view.recDate, n.id);
+    saveData();
+    renderRecords();
+    cleanupPhotos();
+    toast('기록을 지웠어요');
+    return;
+  }
+  // 종이 늘리기 · 줄이기 (줄일 때는 내용이 있는 곳 아래까지만)
+  if (e.target.closest('.note-grow') || e.target.closest('.note-shrink')) {
+    const s = scaleOf(el);
+    const cur = el.querySelector('.note-paper').offsetHeight / s;
+    pushUndo(n);
+    if (e.target.closest('.note-grow')) {
+      n.h = Math.round(cur + PAPER_STEP);
+    } else {
+      const min = Math.ceil(contentBottom(el, n));
+      if (cur - min < 4) { rec.undo[n.id].pop(); toast('더 줄이면 내용이 잘려요'); return; }
+      n.h = Math.max(min, Math.round(cur - PAPER_STEP));
+    }
+    saveData();
+    fitPaper(el, n);
+    return;
+  }
+  if (e.target.closest('.tag-del')) {
+    n.tags.splice(Number(e.target.closest('.tag-del').dataset.tagI), 1);
+    saveData();
+    renderTags(el, n, false);
+    return;
+  }
+  const photoEl = e.target.closest('.photo');
+  if (photoEl) {
+    if (e.target.closest('.photo-del')) {
+      pushUndo(n);
+      n.photos = n.photos.filter((p) => p.id !== photoEl.dataset.photo);
+      photoEl.remove();
+      saveData();
+      refreshRecCount();
+    } else if (n.id !== rec.editId) {
+      // 보기 상태: 사진 크게 보기
+      photoUrl(photoEl.dataset.photo).then((url) => {
+        if (!url) return;
+        $('#photoModalImg').src = url;
+        $('#photoModal').showModal();
+      });
+    }
+    return;
+  }
+  const chipEl = e.target.closest('.chip');
+  if (chipEl && n.id === rec.editId) {
+    const c = n.chips.find((x) => x.id === chipEl.dataset.chip);
+    const pick = e.target.closest('.cp-color, .cp-shape');
+    if (e.target.closest('.chip-color')) {
+      // 색·모양 고르는 칸 열고 닫기
+      const panel = chipEl.querySelector('.chip-panel');
+      panel.hidden = !panel.hidden;
+      panel.classList.toggle('right', c.x > NOTE_W / 2); // 오른쪽에 붙은 메모칩은 칸을 왼쪽으로 펼침
+      chipEl.classList.toggle('picking', !panel.hidden);
+    } else if (pick) {
+      pushUndo(n);
+      if (pick.dataset.bg) c.bg = rec.chipBg = pick.dataset.bg;
+      if (pick.dataset.shape) c.shape = rec.chipShape = pick.dataset.shape;
+      pick.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === pick));
+      placeChip(chipEl, c, scaleOf(el));
+      autoGrow(chipEl.querySelector('textarea'));
+      fitPaper(el, n);
+      saveData();
+    } else if (e.target.closest('.chip-del')) {
+      pushUndo(n);
+      n.chips = n.chips.filter((x) => x.id !== c.id);
+      chipEl.remove();
+      refreshRecCount();
+      saveData();
+    }
+  }
+});
+$('#photoModal').addEventListener('click', (e) => { if (e.target.id !== 'photoModalImg') $('#photoModal').close(); });
+
+function addChip() {
+  const n = editingNote();
+  if (!n) return;
+  const el = noteEl(n.id);
+  const s = scaleOf(el);
+  const paper = el.querySelector('.note-paper').getBoundingClientRect();
+  const body = recBody.getBoundingClientRect();
+  // 지금 화면에 보이는 종이 위쪽에 붙임 (여러 개면 조금씩 비켜서)
+  const visibleTop = Math.max(body.top + 20, paper.top + 20);
+  const y = Math.min(Math.max(10, (visibleTop - paper.top) / s), paper.height / s - 90);
+  const x = NOTE_W - 220 - (n.chips.length % 4) * 24;
+  pushUndo(n);
+  // 마지막으로 고른 색·모양으로 새 메모칩을 만듦
+  const c = { id: newId(), x: round1(x), y: round1(y + (n.chips.length % 4) * 16), text: '',
+    bg: rec.chipBg || '#faeeda', shape: rec.chipShape || 'note', w: CHIP_W }; // 처음엔 노랑 메모지
+  n.chips.push(c);
+  saveData();
+  layoutNote(n);
+  refreshRecCount();
+  el.querySelector(`.chip[data-chip="${c.id}"] textarea`).focus();
+}
+
+/* ---------- 노트: 그리기 · 도형 · 지우개 · 메모칩/사진 옮기기 ---------- */
+let act = null; // 지금 하고 있는 동작
+function pointOf(el, e) {
+  const r = el.querySelector('.note-paper').getBoundingClientRect();
+  const s = r.width / NOTE_W;
+  return { x: round1((e.clientX - r.left) / s), y: round1((e.clientY - r.top) / s) };
+}
+function redrawSvg(el, n) { el.querySelector('.note-draw').innerHTML = n.draw.map(drawSvg).join(''); }
+
+recBody.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.note.editing');
+  if (!el || e.target.closest('button')) return; // 수정 중인 기록에서만
+  const n = editingNote();
+  const p = pointOf(el, e);
+
+  // 메모칩 크기 조절 (오른쪽 아래 모서리)
+  const chipResize = e.target.closest('.chip-resize');
+  if (chipResize) {
+    const chipEl = chipResize.closest('.chip');
+    const c = n.chips.find((x) => x.id === chipEl.dataset.chip);
+    pushUndo(n);
+    act = { kind: 'chipSize', el, n, chipEl, c, moved: false };
+    chipResize.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    return;
+  }
+  // 메모칩 옮기기 (윗부분을 잡고 끌기)
+  const bar = e.target.closest('.chip-bar');
+  if (bar) {
+    const chipEl = bar.closest('.chip');
+    const c = n.chips.find((x) => x.id === chipEl.dataset.chip);
+    pushUndo(n);
+    act = { kind: 'chip', el, n, chipEl, c, dx: p.x - c.x, dy: p.y - c.y, moved: false };
+    bar.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    return;
+  }
+  // 사진 옮기기 / 모서리로 크기 조절
+  const photoEl = e.target.closest('.photo');
+  if (photoEl) {
+    const ph = n.photos.find((x) => x.id === photoEl.dataset.photo);
+    pushUndo(n);
+    act = e.target.closest('.photo-resize')
+      ? { kind: 'resize', el, n, photoEl, ph, moved: false }
+      : { kind: 'photo', el, n, photoEl, ph, dx: p.x - ph.x, dy: p.y - ph.y, moved: false };
+    photoEl.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    return;
+  }
+  const svg = e.target.closest('.note-draw');
+  if (!svg || rec.tool === 'text') return;
+  svg.setPointerCapture(e.pointerId);
+  e.preventDefault();
+  pushUndo(n);
+  if (rec.tool === 'eraser') {
+    act = { kind: 'erase', el, n, erased: false };
+    eraseAt(p);
+    return;
+  }
+  const hl = rec.tool === 'highlighter';
+  const item = rec.tool === 'pen' || hl
+    ? { t: 'path', p: [p.x, p.y], c: rec.color, w: hl ? rec.width * 4 : rec.width, hl }
+    : { t: rec.tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, c: rec.color, w: rec.width };
+  n.draw.push(item);
+  act = { kind: 'draw', el, n, item };
+  redrawSvg(el, n);
+});
+
+function eraseAt(p) {
+  const { n, el } = act;
+  const s = scaleOf(el);
+  const i = n.draw.findLastIndex((it) => hitItem(it, p.x, p.y, 6 / s));
+  if (i < 0) return;
+  n.draw.splice(i, 1);
+  act.erased = true;
+  redrawSvg(el, n);
+}
+
+recBody.addEventListener('pointermove', (e) => {
+  if (!act) return;
+  const p = pointOf(act.el, e);
+  const s = scaleOf(act.el);
+  if (act.kind === 'chipSize') {
+    const { c, chipEl } = act;
+    c.w = round1(Math.min(Math.max(90, p.x - c.x), 520));
+    act.moved = true;
+    placeChip(chipEl, c, s);
+    autoGrow(chipEl.querySelector('textarea'));
+    return;
+  }
+  if (act.kind === 'chip') {
+    const { c, chipEl } = act;
+    c.x = round1(Math.min(Math.max(0, p.x - act.dx), NOTE_W - 60));
+    c.y = round1(Math.max(0, p.y - act.dy));
+    act.moved = true;
+    placeChip(chipEl, c, s);
+    return;
+  }
+  if (act.kind === 'photo') {
+    const { ph, photoEl } = act;
+    ph.x = round1(Math.min(Math.max(-ph.w + 40, p.x - act.dx), NOTE_W - 40));
+    ph.y = round1(Math.max(0, p.y - act.dy));
+    act.moved = true;
+    placePhoto(photoEl, ph, s);
+    return;
+  }
+  if (act.kind === 'resize') {
+    const { ph, photoEl } = act;
+    ph.w = round1(Math.min(Math.max(60, p.x - ph.x), NOTE_W * 1.2));
+    act.moved = true;
+    placePhoto(photoEl, ph, s);
+    return;
+  }
+  if (act.kind === 'erase') { eraseAt(p); return; }
+  const it = act.item;
+  if (it.t === 'path') {
+    const lx = it.p[it.p.length - 2], ly = it.p[it.p.length - 1];
+    if (Math.hypot(p.x - lx, p.y - ly) < 1.5) return; // 너무 촘촘한 점은 건너뜀
+    it.p.push(p.x, p.y);
+  } else {
+    it.x2 = p.x; it.y2 = p.y;
+  }
+  // 마지막 그림만 다시 그림
+  const svg = act.el.querySelector('.note-draw');
+  svg.lastElementChild?.remove();
+  svg.insertAdjacentHTML('beforeend', drawSvg(it, act.n.draw.length - 1));
+});
+
+function endPointer() {
+  if (!act) return;
+  const { n, el } = act;
+  const stack = rec.undo[n.id];
+  if (['chip', 'chipSize', 'photo', 'resize'].includes(act.kind) && !act.moved) stack.pop(); // 누르기만 했으면 되돌리기 기록 안 남김
+  if (act.kind === 'erase' && !act.erased) stack.pop();
+  if (act.kind === 'draw') {
+    const it = act.item;
+    if (it.t === 'path' && it.p.length === 2) it.p.push(it.p[0] + 0.1, it.p[1]); // 점 하나도 보이게
+    if (it.t !== 'path' && Math.hypot(it.x2 - it.x1, it.y2 - it.y1) < 4) { n.draw.pop(); stack.pop(); } // 너무 작은 도형은 취소
+    redrawSvg(el, n);
+  }
+  // 종이 아래쪽 끝까지 그리거나 옮기면 종이가 따라 늘어남
+  const bottom = contentBottom(el, n);
+  if (bottom > n.h) n.h = Math.round(bottom + 60);
+  fitPaper(el, n);
+  act = null;
+  refreshRecCount();
+  saveData();
+}
+recBody.addEventListener('pointerup', endPointer);
+recBody.addEventListener('pointercancel', endPointer);
+
+// 창 크기가 바뀌면 그림·메모칩·사진 위치를 새 너비에 맞춤
+window.addEventListener('resize', () => {
+  if (view.section === 'records' && view.recTab === 'note') dayNotes().forEach(layoutNote);
+});
+
+/* ---------- 백업용: 사진 파일을 백업 파일에 넣고 빼기 ---------- */
+const blobToDataUrl = (blob) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+async function photosForBackup(d) {
+  const out = {};
+  for (const list of Object.values(d.records || {})) {
+    for (const n of list) {
+      for (const p of n.photos || []) {
+        const blob = await photoDB.get(p.id).catch(() => null);
+        if (blob) out[p.id] = await blobToDataUrl(blob);
+      }
+    }
+  }
+  return out;
+}
+async function restorePhotos(photos) {
+  for (const [id, url] of Object.entries(photos || {})) {
+    const blob = await (await fetch(url)).blob();
+    await photoDB.put(id, blob);
+    photoUrls.delete(id);
+  }
+}
+
+/* ---------- 작은 카테고리바: 노트 / 키워드 ---------- */
+view.recTab = 'note';
+document.querySelectorAll('.rec-tab').forEach((t) => t.addEventListener('click', () => {
+  const next = t.dataset.rectab;
+  if (next === view.recTab) return;
+  if (next === 'note') openRecordDay(view.recDate);
+  else { if (rec.editId) finishEdit(true); pruneEmptyNotes(); } // 수정 중이던 기록은 저장
+  view.recTab = next;
+  renderRecords();
+}));
+
+/* =========================================================
+   키워드: 흩어진 메모지(키워드) + 가운데 검색바 + 찾은 기록 카드
+   ========================================================= */
+view.kw = { mode: 'keyword', match: 'all' }; // mode: keyword(키워드만) | text(전체 내용)  match: all | any
+const kwInput = $('#kwInput');
+
+// 빈 노트를 뺀 모든 기록 (최근 날짜 먼저)
+function allNotes() {
+  const out = [];
+  for (const [ds, list] of Object.entries(data.records)) {
+    for (const n of list) if (!isEmptyNote(n)) out.push({ ds, n });
+  }
+  return out.sort((a, b) => b.ds.localeCompare(a.ds) || b.n.createdAt.localeCompare(a.n.createdAt));
+}
+// 키워드별 기록 수 (대소문자 구분 없이 묶음)
+function tagCounts() {
+  const map = new Map();
+  for (const { n } of allNotes()) {
+    for (const t of n.tags || []) {
+      const k = t.toLowerCase();
+      if (!map.has(k)) map.set(k, { name: t, count: 0 });
+      map.get(k).count++;
+    }
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+// 노트 글의 순수 글자만
+function plainText(html) {
+  const t = document.createElement('textarea');
+  t.innerHTML = cleanHtml(html).replace(/<br\s*\/?>|<\/(div|p|li)>/gi, ' ').replace(/<[^>]*>/g, '');
+  return t.value.replace(/\s+/g, ' ').trim();
+}
+// 검색어: 쉼표로 나눈 단어들
+const searchTerms = () => kwInput.value.split(',').map((s) => s.trim().replace(/^#/, '')).filter(Boolean);
+
+function noteMatches(n, terms) {
+  const low = terms.map((t) => t.toLowerCase());
+  const tags = (n.tags || []).map((t) => t.toLowerCase());
+  let ok;
+  if (view.kw.mode === 'keyword') {
+    ok = (t) => tags.some((tag) => tag.includes(t));
+  } else {
+    const hay = [plainText(n.html), ...n.chips.map((c) => c.text), ...tags].join(' ').toLowerCase();
+    ok = (t) => hay.includes(t);
+  }
+  return view.kw.match === 'all' ? low.every(ok) : low.some(ok);
+}
+
+// 글자 해시 → 메모지마다 늘 같은 기울기·색
+function strHash(s) {
+  let h = 0;
+  for (const ch of s) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return h;
+}
+
+function renderKeywords() {
+  document.querySelectorAll('.kw-opt[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === view.kw.mode));
+  document.querySelectorAll('.kw-opt[data-match]').forEach((b) => b.classList.toggle('on', b.dataset.match === view.kw.match));
+  kwInput.placeholder = view.kw.mode === 'keyword'
+    ? '키워드 검색 (쉼표로 여러 개: 프로젝트, 카페)'
+    : '글·메모칩·키워드에서 글자 찾기 (쉼표로 여러 개)';
+  renderKwBoard();
+  renderKwResults();
+}
+
+// 메모지를 검색바 둘레에 흩어 놓음 (기록이 많은 키워드일수록 검색바 가까이)
+function renderKwBoard() {
+  const board = $('#kwBoard');
+  const search = $('#kwSearch');
+  board.querySelectorAll('.kw-memo, .kw-empty').forEach((m) => m.remove());
+  const tags = tagCounts();
+  const cols = board.clientWidth && board.clientWidth < 560 ? 3 : 6;
+  const span = cols === 6 ? 4 : 3;          // 검색바가 차지하는 칸 수
+  const startCol = cols === 6 ? 2 : 1;
+  const rows = Math.max(3, Math.ceil((tags.length + span) / cols));
+  const midRow = Math.ceil(rows / 2);
+  board.style.setProperty('--kw-cols', cols);
+  search.style.gridRow = midRow;
+  search.style.gridColumn = `${startCol} / span ${span}`;
+
+  const cells = [];
+  for (let r = 1; r <= rows; r++) {
+    for (let c = 1; c <= cols; c++) {
+      if (r === midRow && c >= startCol && c < startCol + span) continue;
+      cells.push({ r, c, d: Math.hypot((r - midRow) * 1.4, c - (cols + 1) / 2) });
+    }
+  }
+  cells.sort((a, b) => a.d - b.d);
+
+  if (!tags.length) {
+    board.insertAdjacentHTML('beforeend', `<div class="kw-empty" style="grid-row:${midRow - 1};grid-column:1 / -1">
+      아직 키워드가 없어요.<br>노트에서 기록마다 키워드를 달면 여기에 메모지로 붙어요.</div>`);
+    return;
+  }
+  const selected = searchTerms().map((t) => t.toLowerCase());
+  board.insertAdjacentHTML('beforeend', tags.map((t, i) => {
+    const { r, c } = cells[i];
+    const h = strHash(t.name);
+    const on = view.kw.mode === 'keyword' && selected.includes(t.name.toLowerCase());
+    return `<button type="button" class="kw-memo ${on ? 'on' : ''}" data-tag="${esc(t.name)}"
+      style="grid-row:${r};grid-column:${c};background:${CHIP_COLORS[h % CHIP_COLORS.length]};--dx:${(h % 21) - 10}px;--dy:${((h >> 4) % 13) - 6}px;--rot:${((h >> 8) % 13) - 6}deg"
+      title="'${esc(t.name)}' 키워드 기록 보기"><b>#${esc(t.name)}</b><span>기록 ${t.count}장</span></button>`;
+  }).join(''));
+}
+function syncMemoSelection() {
+  const selected = searchTerms().map((t) => t.toLowerCase());
+  document.querySelectorAll('.kw-memo').forEach((m) =>
+    m.classList.toggle('on', view.kw.mode === 'keyword' && selected.includes(m.dataset.tag.toLowerCase())));
+  $('#kwClear').hidden = !kwInput.value;
+}
+
+// 찾은 글자를 형광펜으로
+function highlight(text, terms) {
+  let html = esc(text);
+  for (const t of terms) {
+    const pat = esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    html = html.replace(new RegExp(pat, 'gi'), (m) => `<mark>${m}</mark>`);
+  }
+  return html;
+}
+// 글에서 찾은 곳 근처만 잘라 보여줌
+function snippet(text, terms) {
+  const low = text.toLowerCase();
+  const idx = Math.min(...terms.map((t) => low.indexOf(t.toLowerCase())).filter((i) => i >= 0), Infinity);
+  if (!isFinite(idx) || idx < 40) return text.slice(0, 160) + (text.length > 160 ? '…' : '');
+  const start = idx - 30;
+  return '…' + text.slice(start, start + 160) + (text.length > start + 160 ? '…' : '');
+}
+
+function renderKwResults() {
+  const box = $('#kwResults');
+  const terms = searchTerms();
+  syncMemoSelection();
+  const total = allNotes().length;
+  if (!terms.length) {
+    box.innerHTML = `<div class="kw-hint">메모지를 누르거나 검색어를 입력하면 기록이 여기에 나와요.${total ? `<br>지금까지 쓴 기록 ${total}장` : ''}</div>`;
+    return;
+  }
+  const found = allNotes().filter(({ n }) => noteMatches(n, terms));
+  const label = `${view.kw.mode === 'keyword' ? '키워드' : '전체 내용'} · ${view.kw.match === 'all' ? '모두 포함' : '하나라도 포함'}`;
+  box.innerHTML = `<div class="kw-results-head">찾은 기록 ${found.length}장 <span>${label}</span></div>` +
+    (found.length ? found.map(({ ds, n }) => kwCard(ds, n, terms)).join('')
+      : '<div class="kw-hint">조건에 맞는 기록이 없어요. 검색 범위나 \'하나라도 포함\'으로 바꿔 보세요.</div>');
+}
+
+function kwCard(ds, n, terms) {
+  const d = parseYmd(ds);
+  const c = new Date(n.createdAt);
+  const time = c.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+  const low = terms.map((t) => t.toLowerCase());
+  const tags = (n.tags || []).map((t) =>
+    `<span class="tag ${low.some((x) => t.toLowerCase().includes(x)) ? 'hit' : ''}">#${esc(t)}</span>`).join('');
+  const text = plainText(n.html);
+  const showTerms = view.kw.mode === 'text' ? terms : [];
+  // 전체 내용 검색이면, 글에 없고 메모칩에만 있는 경우 그 메모칩을 보여줌
+  const chipHit = view.kw.mode === 'text' && n.chips.find((ch) => low.some((x) => ch.text.toLowerCase().includes(x)));
+  const extra = [(n.photos || []).length && `사진 ${n.photos.length}`, n.draw.length && `그림 ${n.draw.length}`, n.chips.length && `메모칩 ${n.chips.length}`].filter(Boolean).join(' · ');
+  return `<button type="button" class="kw-card" data-date="${ds}" data-id="${n.id}" title="노트에서 열기">
+    <div class="kw-card-top">
+      <span class="kw-card-date">${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()} (${DOW[d.getDay()]})</span>
+      <span class="kw-card-time">🕒 ${time}</span>
+      ${extra ? `<span class="kw-card-extra">${extra}</span>` : ''}
+    </div>
+    ${tags ? `<div class="kw-card-tags">${tags}</div>` : ''}
+    <div class="kw-card-text">${text ? highlight(snippet(text, showTerms), showTerms) : '<i>(글 없음)</i>'}</div>
+    ${chipHit ? `<div class="kw-card-chip">🗒️ ${highlight(chipHit.text.slice(0, 80), terms)}</div>` : ''}
+  </button>`;
+}
+
+// 검색바
+kwInput.addEventListener('input', renderKwResults);
+$('#kwClear').addEventListener('click', () => { kwInput.value = ''; renderKwResults(); kwInput.focus(); });
+document.querySelectorAll('.kw-opt').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.mode) view.kw.mode = b.dataset.mode;
+  if (b.dataset.match) view.kw.match = b.dataset.match;
+  renderKeywords();
+}));
+// 메모지 누르기 → 그 키워드를 검색어에 넣거나 빼기
+$('#kwBoard').addEventListener('click', (e) => {
+  const memo = e.target.closest('.kw-memo');
+  if (!memo) return;
+  const tag = memo.dataset.tag;
+  if (view.kw.mode !== 'keyword') { view.kw.mode = 'keyword'; kwInput.value = ''; }
+  const list = view.kw.mode === 'keyword' ? searchTerms() : [];
+  const i = list.findIndex((t) => t.toLowerCase() === tag.toLowerCase());
+  if (i >= 0) list.splice(i, 1); else list.push(tag);
+  kwInput.value = list.join(', ');
+  renderKeywords();
+});
+// 카드 누르기 → 노트 화면에서 그 기록 열기
+$('#kwResults').addEventListener('click', (e) => {
+  const card = e.target.closest('.kw-card');
+  if (!card) return;
+  view.recTab = 'note';
+  openRecordDay(card.dataset.date);
+  renderRecords();
+  const el = noteEl(card.dataset.id);
+  if (el) {
+    el.scrollIntoView({ block: 'start' });
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1500);
+  }
+});
+window.addEventListener('resize', () => {
+  if (view.section === 'records' && view.recTab === 'keyword') renderKwBoard();
+});
+
 /* ---------- 시작 ---------- */
+pruneEmptyNotes(); // 지난번에 열기만 하고 안 쓴 노트 정리
+cleanupPhotos();  // 어디에도 안 쓰이는 사진 파일 정리
 renderDowRow();
 render();

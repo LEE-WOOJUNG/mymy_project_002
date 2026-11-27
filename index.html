@@ -3,23 +3,32 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>강의 스케줄러</title>
+  <title>My Page</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- 상단: 제목 + 버튼 -->
+  <!-- 상단: 제목(눌러서 바꾸기) + 버튼 -->
   <header class="app-header">
-    <h1 class="app-title">강의 스케줄러</h1>
+    <h1 class="app-title"><input type="text" id="appTitle" maxlength="30" value="My Page" aria-label="페이지 제목 (눌러서 바꾸기)" title="눌러서 제목 바꾸기" /></h1>
     <div class="header-actions">
-      <button type="button" class="btn" id="backupBtn" title="일정을 파일로 백업하거나 불러옵니다">백업</button>
-      <button type="button" class="btn" id="exportBtn" title="현재 탭의 일정을 .ics 파일로 저장합니다">구글 캘린더로 내보내기</button>
-      <button type="button" class="btn btn-primary" id="addBtn">+ 일정 추가</button>
+      <button type="button" class="btn" id="backupBtn" title="일정과 목표를 파일로 백업하거나 불러옵니다">백업</button>
+      <button type="button" class="btn calendar-only" id="exportBtn" title="현재 탭의 일정을 .ics 파일로 저장합니다">구글 캘린더로 내보내기</button>
+      <button type="button" class="btn btn-primary calendar-only" id="addBtn">+ 일정 추가</button>
     </div>
   </header>
 
-  <!-- 카테고리바 3개 -->
-  <nav class="tabs" role="tablist">
+  <!-- 큰 카테고리바: 캘린더 / 원단 목표 -->
+  <nav class="main-tabs" role="tablist">
+    <button type="button" class="main-tab active" data-section="calendar" role="tab">📅 캘린더</button>
+    <button type="button" class="main-tab" data-section="goals" role="tab">🎯 원단 목표</button>
+    <button type="button" class="main-tab" data-section="records" role="tab">📝 기록</button>
+  </nav>
+
+  <!-- ===== 캘린더 ===== -->
+  <div class="section-view" id="calendarView">
+  <!-- 작은 카테고리바: 나의 / 강의 / 개인 일정 -->
+  <nav class="sub-tabs" role="tablist">
     <button type="button" class="tab active" data-tab="all" role="tab">나의 일정</button>
     <button type="button" class="tab" data-tab="lecture" role="tab">강의 일정</button>
     <button type="button" class="tab" data-tab="personal" role="tab">개인 일정</button>
@@ -53,6 +62,102 @@
     <div class="dow-row" id="dowRow"></div>
     <div class="weeks" id="weeks"></div>
   </main>
+  </div>
+
+  <!-- ===== 원단 목표 (연도별) ===== -->
+  <div class="section-view" id="goalsView" hidden>
+    <nav class="sub-tabs" id="yearTabs" role="tablist"></nav>
+    <section class="goal-page" id="goalPage"></section>
+  </div>
+
+  <!-- ===== 기록 (미니 캘린더 + 노트 다이어리) ===== -->
+  <div class="section-view" id="recordsView" hidden>
+    <!-- 작은 카테고리바: 노트 / 키워드 -->
+    <nav class="sub-tabs" id="recTabs" role="tablist">
+      <button type="button" class="rec-tab active" data-rectab="note" role="tab">노트</button>
+      <button type="button" class="rec-tab" data-rectab="keyword" role="tab">키워드</button>
+    </nav>
+
+    <!-- 노트 -->
+    <div class="section-view rec-layout" id="recNoteView">
+      <!-- 왼쪽 위: 날짜만 있는 미니 캘린더 (기록 있는 날은 동그라미) -->
+      <aside class="rec-side">
+        <div class="rec-cal-head">
+          <button type="button" class="icon-btn" id="recPrev" aria-label="이전 달">‹</button>
+          <span id="recMonthTitle">2026. 11</span>
+          <button type="button" class="icon-btn" id="recNext" aria-label="다음 달">›</button>
+        </div>
+        <div class="rec-cal" id="recCal"></div>
+        <div class="rec-cal-foot">
+          <span class="rc-legend"><i></i>기록 있는 날</span>
+          <button type="button" class="btn btn-small" id="recToday">오늘</button>
+        </div>
+      </aside>
+
+      <div class="rec-main">
+        <!-- 도구 모음 (기록을 쓰거나 수정할 때만 보임) -->
+        <div class="rec-toolbar" id="recToolbar" hidden>
+          <button type="button" class="rt-btn on" data-tool="text" title="글쓰기">T</button>
+          <button type="button" class="rt-btn" data-tool="pen" title="펜">✏️</button>
+          <button type="button" class="rt-btn" data-tool="highlighter" title="형광펜">🖍️</button>
+          <button type="button" class="rt-btn" data-tool="eraser" title="지우개 (그림·도형 지우기)">🧽</button>
+          <span class="rt-sep"></span>
+          <button type="button" class="rt-btn" data-tool="rect" title="사각형">▭</button>
+          <button type="button" class="rt-btn" data-tool="ellipse" title="원">◯</button>
+          <button type="button" class="rt-btn" data-tool="arrow" title="화살표">↗</button>
+          <span class="rt-sep"></span>
+          <select class="rt-select" id="recSize" title="글씨 크기">
+            <option value="12">12px</option><option value="14">14px</option><option value="16" selected>16px</option>
+            <option value="20">20px</option><option value="24">24px</option><option value="32">32px</option>
+          </select>
+          <button type="button" class="rt-btn" id="recBold" title="굵게"><b>B</b></button>
+          <select class="rt-select" id="recWidth" title="펜 굵기">
+            <option value="2">가늘게</option><option value="4" selected>보통</option><option value="7">굵게</option>
+          </select>
+          <span class="rt-sep"></span>
+          <button type="button" class="rt-btn rt-colorbtn" id="recColorBtn" title="글씨·그림 색 고르기"><span class="rt-cur" id="recColorCur"></span>▾</button>
+          <span class="rt-sep"></span>
+          <button type="button" class="rt-btn rt-chip" id="recChip" title="메모칩 붙이기">🗒️ 메모칩</button>
+          <button type="button" class="rt-btn rt-photo" id="recPhoto" title="사진 첨부">🖼️ 사진</button>
+          <input type="file" id="recPhotoFile" accept="image/*" multiple hidden />
+          <button type="button" class="rt-btn" id="recUndo" title="그림·메모칩·사진 되돌리기">↶</button>
+        </div>
+
+        <!-- 글씨·그림 색 고르는 칸 -->
+        <div class="rt-palette" id="recPalette" hidden>
+          <div class="rt-pal-grid" id="recColors"></div>
+          <label class="rt-pal-custom"><span class="rt-cur" id="recCustomCur"></span>다른 색 고르기<input type="color" id="recColorPick" /></label>
+        </div>
+        <div class="rec-body mode-text" id="recBody"></div>
+      </div>
+    </div>
+
+    <!-- 키워드: 흩어진 메모지 + 가운데 검색바 + 찾은 기록 -->
+    <div class="section-view" id="recKeyView" hidden>
+      <div class="kw-scroll">
+        <div class="kw-board" id="kwBoard">
+          <div class="kw-search" id="kwSearch">
+            <div class="kw-modes">
+              <div class="kw-seg" role="group" aria-label="검색 범위">
+                <button type="button" class="kw-opt on" data-mode="keyword">키워드</button>
+                <button type="button" class="kw-opt" data-mode="text">전체 내용</button>
+              </div>
+              <div class="kw-seg" role="group" aria-label="여러 단어 찾는 방법">
+                <button type="button" class="kw-opt on" data-match="all">모두 포함</button>
+                <button type="button" class="kw-opt" data-match="any">하나라도 포함</button>
+              </div>
+            </div>
+            <div class="kw-input-wrap">
+              <span class="kw-icon" aria-hidden="true">🔍</span>
+              <input type="search" id="kwInput" placeholder="키워드 검색 (쉼표로 여러 개: 프로젝트, 카페)" autocomplete="off" />
+              <button type="button" class="kw-clear" id="kwClear" aria-label="검색어 지우기" hidden>✕</button>
+            </div>
+          </div>
+        </div>
+        <section class="kw-results" id="kwResults"></section>
+      </div>
+    </div>
+  </div>
 
   <!-- 일정 추가/수정 창 -->
   <dialog class="modal" id="eventModal">
@@ -220,6 +325,12 @@
         <input type="file" id="importFile" hidden />
       </div>
     </div>
+  </dialog>
+
+  <!-- 사진 크게 보기 -->
+  <dialog class="photo-modal" id="photoModal">
+    <img id="photoModalImg" alt="첨부 사진 크게 보기" />
+    <button type="button" class="icon-btn photo-modal-close" data-close aria-label="닫기">✕</button>
   </dialog>
 
   <div class="toast" id="toast" role="status"></div>
