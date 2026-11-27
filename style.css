@@ -950,11 +950,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .rt-colorbtn { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
 .rt-cur { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .2); background: #2c2c2a; }
 .rt-palette {
-  position: absolute; z-index: 20; width: 252px; box-sizing: border-box; padding: 10px;
+  position: absolute; z-index: 20; width: 288px; box-sizing: border-box; padding: 10px;
   border: 1px solid var(--line-strong); border-radius: 10px; background: #fff; box-shadow: 0 8px 22px rgba(0, 0, 0, .16);
 }
 .rt-palette[hidden] { display: none; }
-.rt-pal-grid { display: grid; grid-template-columns: repeat(9, 22px); gap: 5px; }
+.rt-pal-grid { display: grid; grid-template-columns: repeat(10, 22px); gap: 5px; }
 .rt-pal-grid .rt-color { width: 22px; height: 22px; margin: 0; border: 1px solid rgba(0, 0, 0, .18); box-shadow: none; }
 .rt-pal-grid .rt-color.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #534ab7; }
 .rt-pal-custom {
