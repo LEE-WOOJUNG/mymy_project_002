@@ -76,7 +76,65 @@
     <nav class="sub-tabs" id="recTabs" role="tablist">
       <button type="button" class="rec-tab active" data-rectab="note" role="tab">노트</button>
       <button type="button" class="rec-tab" data-rectab="keyword" role="tab">키워드</button>
+      <button type="button" class="rec-tab" data-rectab="mindmap" role="tab">마인드맵</button>
     </nav>
+
+    <!-- 마인드맵: 왼쪽 미니 캘린더 + 그 날 마인드맵 목록, 오른쪽 가지 뻗기 -->
+    <div class="section-view rec-layout" id="recMapView" hidden>
+      <aside class="rec-side">
+        <div class="rec-cal-head">
+          <button type="button" class="icon-btn" id="mmPrev" aria-label="이전 달">‹</button>
+          <span id="mmMonthTitle">2026. 11</span>
+          <button type="button" class="icon-btn" id="mmNext" aria-label="다음 달">›</button>
+        </div>
+        <div class="rec-cal" id="mmCal"></div>
+        <div class="rec-cal-foot">
+          <span class="rc-legend"><i></i>마인드맵 있는 날</span>
+          <button type="button" class="btn btn-small" id="mmToday">오늘</button>
+        </div>
+        <div class="mp-list-head" id="mmListHead">11월 29일</div>
+        <div class="mp-list" id="mmList"></div>
+        <button type="button" class="btn mp-new" id="mmNew">＋ 새 마인드맵</button>
+      </aside>
+
+      <div class="rec-main">
+        <div class="rec-toolbar mp-toolbar" id="mmToolbar">
+          <span class="mp-modes" id="mmModes" role="group" aria-label="도구">
+            <button type="button" class="rt-btn on" data-mmtool="map" title="단어·가지 만들기">🌿 가지</button>
+            <button type="button" class="rt-btn" data-mmtool="pen" title="자유롭게 그리기">✏️ 펜</button>
+            <button type="button" class="rt-btn" data-mmtool="hl" title="형광펜">🖍️ 형광펜</button>
+            <button type="button" class="rt-btn" data-mmtool="eraser" title="그린 선 지우기">🧽 지우개</button>
+            <button type="button" class="rt-btn" data-mmtool="memo" title="빈 곳을 눌러 메모지 붙이기">🗒️ 메모지</button>
+          </span>
+          <span class="rt-sep"></span>
+          <span class="mp-opts" id="mmMapOpts">
+            <button type="button" class="rt-btn" id="mmAddChild" title="고른 단어에서 가지 뻗기 (Tab)">＋ 가지 <kbd>Tab</kbd></button>
+            <button type="button" class="rt-btn" id="mmAddSib" title="같은 높이에 단어 추가 (Enter)">＋ 형제 <kbd>Enter</kbd></button>
+            <button type="button" class="rt-btn" id="mmEdit" title="글자 고치기 (두 번 누르기)">✏️ 고치기</button>
+            <span class="rt-sep"></span>
+            <span class="mp-colors" id="mmColors" aria-label="가지 색"></span>
+          </span>
+          <span class="mp-opts" id="mmPenOpts" hidden>
+            <span class="mp-colors" id="mmPenColors" aria-label="펜 색"></span>
+            <select class="rt-select" id="mmPenWidth" aria-label="펜 굵기">
+              <option value="2">가늘게</option><option value="4" selected>보통</option><option value="8">굵게</option>
+            </select>
+          </span>
+          <span class="mp-opts mp-hint" id="mmToolHint" hidden></span>
+          <span class="rt-sep"></span>
+          <button type="button" class="rt-btn" id="mmDel" title="고른 단어 지우기 (Delete)">🗑️ 지우기</button>
+          <button type="button" class="rt-btn" id="mmUndo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button>
+          <span class="rt-sep"></span>
+          <button type="button" class="rt-btn" id="mmZoomOut" aria-label="축소">－</button>
+          <span class="mp-zoom" id="mmZoomVal">100%</span>
+          <button type="button" class="rt-btn" id="mmZoomIn" aria-label="확대">＋</button>
+          <button type="button" class="rt-btn" id="mmCenter" title="가운데로">⊙ 가운데</button>
+        </div>
+        <div class="mp-stage-wrap" id="mmWrap" tabindex="0">
+          <div class="mp-stage" id="mmStage"></div>
+        </div>
+      </div>
+    </div>
 
     <!-- 노트 -->
     <div class="section-view rec-layout" id="recNoteView">

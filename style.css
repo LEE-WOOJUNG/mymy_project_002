@@ -1088,3 +1088,206 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .chipstyle-panel .tp-title { margin-bottom: 2px; line-height: 1.4; }
 /* 고른 메모칩 표시 */
 .note.editing .chip.sel { outline: 2px solid #7f77dd; outline-offset: 2px; }
+
+/* ---------- 기록: 마인드맵 ---------- */
+.mp-list-head { margin: 14px 0 6px; font-size: 12px; font-weight: 700; color: var(--text-sub); }
+.mp-list { flex: none; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.mp-list-empty { font-size: 12px; color: var(--text-muted); padding: 4px 2px; }
+.mp-item {
+  position: relative; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 7px 26px 7px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer;
+}
+.mp-item:hover { border-color: #afa9ec; }
+.mp-item.on { border-color: #7f77dd; background: #f4f3fe; }
+.mp-item b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-item b i { color: var(--text-muted); font-weight: 400; }
+.mp-item span { font-size: 11px; color: var(--text-muted); }
+.mp-item-del {
+  position: absolute; top: 6px; right: 4px; width: 20px; height: 20px; padding: 0;
+  border: none; border-radius: 4px; background: none; color: var(--text-muted); cursor: pointer; font-size: 11px;
+}
+.mp-item-del:hover { background: #fcebeb; color: var(--danger); }
+.mp-new { width: 100%; margin-top: 8px; border-style: dashed; }
+
+.mp-toolbar[hidden] { display: none; }
+.mp-toolbar kbd { font: inherit; font-size: 10px; color: var(--text-muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; margin-left: 2px; }
+.mp-colors { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.mp-color {
+  width: 20px; height: 20px; padding: 0; border: 2px solid #fff; border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line-strong); cursor: pointer;
+}
+.mp-color.auto { background: #fff; font-size: 10px; font-weight: 700; color: var(--text-sub); }
+.mp-color.on { box-shadow: 0 0 0 2px var(--text); }
+.mp-zoom { flex: none; min-width: 40px; text-align: center; font-size: 12px; color: var(--text-sub); }
+
+.mp-stage-wrap {
+  flex: 1; min-height: 0; overflow: auto; outline: none; cursor: grab; margin-left: 12px;
+  background-color: #fcfcfb;
+  background-image: radial-gradient(circle, #e2e0d8 1px, transparent 1.2px);
+  background-size: 22px 22px; background-attachment: local;
+  border-left: 1px solid var(--line);
+}
+.mp-stage-wrap.panning { cursor: grabbing; user-select: none; }
+.mp-stage { position: relative; min-width: 100%; min-height: 100%; }
+.mp-inner { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.mp-lines { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.mp-node {
+  position: absolute; width: max-content; max-width: 220px; padding: 6px 12px; line-height: 1.35;
+  font-size: 14px; color: var(--text); white-space: pre-wrap; word-break: break-word;
+  border-radius: 8px; cursor: pointer; user-select: none; outline: none;
+}
+.mp-node.d0 {
+  max-width: 260px; padding: 11px 22px; font-size: 18px; font-weight: 700; text-align: center;
+  color: #fff; background: var(--c); border-radius: 999px;
+}
+.mp-node.d1 {
+  font-weight: 600; background: color-mix(in srgb, var(--c) 13%, #fff);
+  border: 2px solid var(--c);
+}
+.mp-node.dn { background: #fff; border: 1px solid color-mix(in srgb, var(--c) 45%, #fff); }
+.mp-node:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent); }
+.mp-node.sel { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--c); }
+.mp-node.editing { cursor: text; user-select: text; min-width: 60px; }
+.mp-node:empty::before { content: attr(data-ph); color: var(--text-muted); font-weight: 400; }
+.mp-node.d0:empty::before { color: rgba(255, 255, 255, .7); }
+.mp-empty {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; text-align: center; font-size: 14px; line-height: 1.7; color: var(--text-sub); cursor: default;
+}
+.mp-empty .btn { margin-top: 10px; }
+.mp-card .kw-card-text b { font-size: 15px; }
+
+@media (max-width: 640px) {
+  #recMapView .rec-side { padding-bottom: 8px; }
+  .mp-list { max-height: 150px; }
+  .mp-stage-wrap { flex: none; height: 62vh; margin-left: 0; border-left: none; border-top: 1px solid var(--line); }
+  .mp-toolbar kbd { display: none; }
+}
+
+/* 마인드맵: 단어를 끌어서 새 가지 만들기 */
+.mp-node { touch-action: none; }
+.mp-node.editing { touch-action: auto; }
+.mp-node.drag-src { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--c); }
+.mp-stage-wrap.branching, .mp-stage-wrap.branching .mp-node { cursor: crosshair; }
+.mp-drag-line { fill: none; stroke-width: 2.5; stroke-dasharray: 6 5; stroke-linecap: round; }
+.mp-ghost {
+  position: absolute; transform: translate(4px, -50%); padding: 5px 12px; pointer-events: none;
+  font-size: 13px; color: var(--text-sub); white-space: nowrap;
+  background: #fff; border: 2px dashed var(--c); border-radius: 8px; opacity: .9;
+}
+.mp-ghost.left { transform: translate(calc(-100% - 4px), -50%); }
+
+/* 마인드맵: 입체적인 새 스타일 (위 기본 스타일을 덮어씀) */
+.mp-stage-wrap {
+  background-color: #f8f7fc;
+  background-image:
+    radial-gradient(circle, rgba(124, 112, 200, .16) 1px, transparent 1.3px),
+    radial-gradient(1200px 600px at 50% 40%, #ffffff 0%, rgba(255, 255, 255, 0) 70%);
+  background-size: 24px 24px, 100% 100%;
+}
+.mp-lines path { transition: stroke-width .15s; }
+.mp-node {
+  border: none; border-radius: 12px; letter-spacing: -.01em;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.mp-node:hover { transform: translateY(-2px); }
+/* 중심 키워드: 빛나는 보석 같은 알약 */
+.mp-node.d0 {
+  padding: 13px 26px; font-size: 19px; font-weight: 800; letter-spacing: -.02em;
+  color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .18);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .35) 0%, rgba(255, 255, 255, 0) 48%),
+    linear-gradient(135deg, color-mix(in srgb, var(--c) 70%, #ff8fd1) 0%, var(--c) 55%, color-mix(in srgb, var(--c) 75%, #1b1464) 100%);
+  border: 1px solid rgba(255, 255, 255, .5);
+  box-shadow:
+    inset 0 -3px 0 rgba(0, 0, 0, .12),
+    0 2px 4px color-mix(in srgb, var(--c) 30%, transparent),
+    0 12px 28px color-mix(in srgb, var(--c) 38%, transparent);
+}
+.mp-node.d0:hover { box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .12), 0 4px 6px color-mix(in srgb, var(--c) 30%, transparent), 0 18px 36px color-mix(in srgb, var(--c) 42%, transparent); }
+/* 첫 가지: 색 그라데이션 칩 + 윗면 광택 + 아래 그림자 */
+.mp-node.d1 {
+  padding: 8px 16px; font-size: 15px; font-weight: 700; color: #fff;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .15);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .28) 0%, rgba(255, 255, 255, 0) 50%),
+    linear-gradient(135deg, color-mix(in srgb, var(--c) 72%, #fff) 0%, var(--c) 100%);
+  border: 1px solid rgba(255, 255, 255, .45);
+  box-shadow:
+    inset 0 -2px 0 rgba(0, 0, 0, .10),
+    0 1px 2px color-mix(in srgb, var(--c) 30%, transparent),
+    0 8px 18px color-mix(in srgb, var(--c) 32%, transparent);
+}
+.mp-node.d1:hover { box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .10), 0 2px 4px color-mix(in srgb, var(--c) 30%, transparent), 0 12px 24px color-mix(in srgb, var(--c) 38%, transparent); }
+/* 그 아래 가지: 흰 카드 + 색 점 + 부드러운 그림자 */
+.mp-node.dn {
+  padding: 7px 14px 7px 26px; font-size: 14px; font-weight: 500; color: #34323d;
+  background: linear-gradient(180deg, #ffffff 0%, #f7f6fb 100%);
+  border: 1px solid color-mix(in srgb, var(--c) 22%, #ece9f3);
+  box-shadow: 0 1px 2px rgba(40, 30, 80, .06), 0 6px 14px rgba(40, 30, 80, .08);
+}
+.mp-node.dn::after {
+  content: ''; position: absolute; left: 11px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c) 60%, #fff), var(--c));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 16%, transparent);
+}
+.mp-node.dn:hover { box-shadow: 0 2px 4px rgba(40, 30, 80, .08), 0 10px 20px rgba(40, 30, 80, .12); }
+/* 고른 단어: 색 링 */
+.mp-node.sel, .mp-node.drag-src { outline: 2.5px solid var(--c); outline-offset: 3px; }
+.mp-node.editing { transform: none; outline-style: dashed; }
+.mp-node.d1:empty::before, .mp-node.d0:empty::before { color: rgba(255, 255, 255, .75); }
+/* 색 고르기 버튼도 같은 입체 느낌 */
+.mp-color:not(.auto) { background-image: linear-gradient(180deg, rgba(255, 255, 255, .35), rgba(255, 255, 255, 0) 55%) !important; box-shadow: 0 0 0 1px rgba(0, 0, 0, .08), 0 2px 4px rgba(0, 0, 0, .12); }
+.mp-color.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--text); }
+.mp-ghost { border-radius: 12px; box-shadow: 0 6px 16px rgba(40, 30, 80, .12); }
+
+/* 마인드맵: 그림판 · 메모지 */
+.mp-modes, .mp-opts { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.mp-opts[hidden] { display: none; }
+.mp-modes .rt-btn.on { background: #efedfd; border-color: #c9c2f7; color: #4a3fb5; }
+.mp-hint { font-size: 12px; color: var(--text-muted); padding: 0 6px; }
+.mp-draw { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 2; }
+.mp-node { z-index: 1; }
+.mp-stage-wrap.tool-draw, .mp-stage-wrap.tool-draw .mp-node { cursor: crosshair; }
+.mp-stage-wrap.tool-eraser, .mp-stage-wrap.tool-eraser .mp-node { cursor: cell; }
+.mp-stage-wrap.tool-memo, .mp-stage-wrap.tool-memo .mp-node { cursor: copy; }
+.mp-stage-wrap.tool-draw .mp-stage { touch-action: none; }
+.mp-stage-wrap.tool-draw .mp-node:hover { transform: none; }
+.mp-stage-wrap.tool-draw .mp-memo { pointer-events: none; }
+
+.mp-memo {
+  position: absolute; z-index: 3; display: flex; flex-direction: column;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 70%, #fff) 0%, var(--bg) 100%);
+  border-radius: 4px 4px 14px 4px;
+  box-shadow: 0 1px 2px rgba(40, 30, 80, .10), 0 10px 22px rgba(40, 30, 80, .14);
+  transform: rotate(-.6deg); transition: box-shadow .15s, transform .15s;
+}
+.mp-memo:nth-of-type(even) { transform: rotate(.7deg); }
+.mp-memo.lift, .mp-memo:focus-within { transform: none; box-shadow: 0 2px 4px rgba(40, 30, 80, .12), 0 16px 30px rgba(40, 30, 80, .2); z-index: 4; }
+.mp-memo::before { /* 위쪽 테이프 */
+  content: ''; position: absolute; left: 50%; top: -9px; width: 54px; height: 18px; margin-left: -27px;
+  background: rgba(255, 255, 255, .55); border: 1px solid rgba(0, 0, 0, .05); transform: rotate(-2deg); pointer-events: none;
+}
+.mp-memo-bar {
+  flex: none; display: flex; justify-content: flex-end; gap: 2px; height: 24px; padding: 3px 4px 0;
+  cursor: move; touch-action: none; border-radius: 4px 4px 0 0;
+}
+.mp-memo-bar button {
+  width: 20px; height: 20px; padding: 0; border: none; border-radius: 50%; cursor: pointer;
+  background: rgba(0, 0, 0, .06); color: rgba(0, 0, 0, .45); font-size: 10px; opacity: 0; transition: opacity .15s;
+}
+.mp-memo:hover .mp-memo-bar button, .mp-memo:focus-within .mp-memo-bar button { opacity: 1; }
+.mp-memo-color { background: conic-gradient(#ffd6e0, #fff3a8, #d3f5e8, #d9eaff, #e9e1ff, #ffd6e0) !important; }
+.mp-memo-text {
+  flex: 1; min-height: 0; width: 100%; padding: 0 12px 12px; resize: none;
+  border: none; outline: none; background: transparent; font: inherit; font-size: 14px; line-height: 1.55; color: #3a3542;
+}
+.mp-memo-text::placeholder { color: rgba(58, 53, 66, .4); }
+.mp-memo-size {
+  position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 50%, rgba(0, 0, 0, .12) 50%); border-radius: 0 0 14px 0;
+}
+@media (max-width: 640px) {
+  .mp-memo-bar button { opacity: 1; }
+  .mp-memo-size { width: 26px; height: 26px; }
+}

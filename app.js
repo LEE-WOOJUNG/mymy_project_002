@@ -28,6 +28,7 @@ function loadData() {
       saved.goals = saved.goals || {};           // 원단 목표 { '2027': { title, blocks: [...] } }
       saved.appTitle = saved.appTitle || DEFAULT_TITLE;
       saved.records = saved.records || {};       // 기록 { '2026-11-28': [노트, ...] }
+      saved.mindmaps = saved.mindmaps || {};     // 마인드맵 { '2026-11-28': [{ id, createdAt, root }, ...] }
       // 예전 방식(한 칸에 통째로 쓴 글)은 줄마다 메모 하나로 나눠서 옮김
       for (const [k, v] of Object.entries(saved.monthMemos)) {
         if (typeof v === 'string') {
@@ -38,7 +39,7 @@ function loadData() {
       return saved;
     }
   } catch (e) { /* 저장된 값이 없거나 깨졌으면 새로 시작 */ }
-  return { lectures: [], personals: [], weekMemos: {}, monthMemos: {}, goals: {}, records: {}, appTitle: DEFAULT_TITLE };
+  return { lectures: [], personals: [], weekMemos: {}, monthMemos: {}, goals: {}, records: {}, mindmaps: {}, appTitle: DEFAULT_TITLE };
 }
 function saveData() {
   localStorage.setItem(STORE_KEY, JSON.stringify(data));
@@ -691,7 +692,8 @@ function countText(d) {
   const memos = Object.keys(d.weekMemos || {}).length + monthCount;
   const goalYears = Object.keys(d.goals || {}).length;
   const notes = Object.values(d.records || {}).reduce((n, list) => n + list.length, 0);
-  return `강의 ${d.lectures.length}개 · 개인 일정 ${d.personals.length}개 · 메모 ${memos}개 · 목표 ${goalYears}개 연도 · 기록 ${notes}장`;
+  const maps = Object.values(d.mindmaps || {}).reduce((n, list) => n + list.length, 0);
+  return `강의 ${d.lectures.length}개 · 개인 일정 ${d.personals.length}개 · 메모 ${memos}개 · 목표 ${goalYears}개 연도 · 기록 ${notes}장 · 마인드맵 ${maps}개`;
 }
 // 기록에 붙인 사진도 백업 파일 안에 함께 넣음
 async function backupFile() {
@@ -1028,7 +1030,7 @@ appTitle.addEventListener('blur', () => { appTitle.value = data.appTitle; }); //
 /* ---------- 큰 카테고리바 ---------- */
 document.querySelectorAll('.main-tab').forEach((t) => t.addEventListener('click', () => {
   const next = t.dataset.section;
-  if (view.section === 'records' && next !== 'records') { if (rec.editId) finishEdit(true); pruneEmptyNotes(); } // 수정 중이던 기록은 저장, 빈 장은 정리
+  if (view.section === 'records' && next !== 'records') { if (rec.editId) finishEdit(true); pruneEmptyNotes(); mmCommitEdit(); } // 수정 중이던 기록은 저장, 빈 장은 정리
   if (next === 'records' && view.section !== 'records') {
     view.section = next;
     if (view.recTab === 'note') openRecordDay(view.recDate); // 기록 탭에 들어오면 그 날 노트를 펼침
@@ -1381,7 +1383,9 @@ function renderRecords() {
   document.querySelectorAll('.rec-tab').forEach((t) => t.classList.toggle('active', t.dataset.rectab === view.recTab));
   $('#recNoteView').hidden = view.recTab !== 'note';
   $('#recKeyView').hidden = view.recTab !== 'keyword';
+  $('#recMapView').hidden = view.recTab !== 'mindmap';
   if (view.recTab === 'keyword') { renderKeywords(); return; }
+  if (view.recTab === 'mindmap') { renderMindmaps(); return; }
   renderRecCal();
   renderNotes();
   syncToolbar();
@@ -2522,6 +2526,7 @@ view.recTab = 'note';
 document.querySelectorAll('.rec-tab').forEach((t) => t.addEventListener('click', () => {
   const next = t.dataset.rectab;
   if (next === view.recTab) return;
+  mmCommitEdit(); // 고치던 마인드맵 단어는 저장
   if (next === 'note') openRecordDay(view.recDate);
   else { if (rec.editId) finishEdit(true); pruneEmptyNotes(); } // 수정 중이던 기록은 저장
   view.recTab = next;
@@ -2667,9 +2672,11 @@ function renderKwResults() {
     return;
   }
   const found = allNotes().filter(({ n }) => noteMatches(n, terms));
+  const maps = allMaps().filter(({ m }) => mapMatches(m, terms)); // 마인드맵 단어도 함께 찾기
   const label = `${view.kw.mode === 'keyword' ? '키워드' : '전체 내용'} · ${view.kw.match === 'all' ? '모두 포함' : '하나라도 포함'}`;
-  box.innerHTML = `<div class="kw-results-head">찾은 기록 ${found.length}장 <span>${label}</span></div>` +
-    (found.length ? found.map(({ ds, n }) => kwCard(ds, n, terms)).join('')
+  box.innerHTML = `<div class="kw-results-head">찾은 기록 ${found.length}장${maps.length ? ` · 마인드맵 ${maps.length}개` : ''} <span>${label}</span></div>` +
+    (found.length || maps.length
+      ? found.map(({ ds, n }) => kwCard(ds, n, terms)).join('') + maps.map(({ ds, m }) => mmCard(ds, m, terms)).join('')
       : '<div class="kw-hint">조건에 맞는 기록이 없어요. 검색 범위나 \'하나라도 포함\'으로 바꿔 보세요.</div>');
 }
 
@@ -2721,6 +2728,12 @@ $('#kwBoard').addEventListener('click', (e) => {
 $('#kwResults').addEventListener('click', (e) => {
   const card = e.target.closest('.kw-card');
   if (!card) return;
+  if (card.dataset.map) { // 마인드맵 카드 → 마인드맵 화면에서 열기
+    view.recTab = 'mindmap';
+    mmOpenMap(card.dataset.date, card.dataset.map);
+    renderRecords();
+    return;
+  }
   view.recTab = 'note';
   openRecordDay(card.dataset.date);
   renderRecords();
@@ -2734,6 +2747,842 @@ $('#kwResults').addEventListener('click', (e) => {
 window.addEventListener('resize', () => {
   if (view.section === 'records' && view.recTab === 'keyword') renderKwBoard();
 });
+
+/* =========================================================
+   마인드맵: 가운데 중심 키워드 → 가지(단어)를 직접 뻗어 가며 확장
+   데이터: data.mindmaps['YYYY-MM-DD'] = [{ id, createdAt, root: { id, text, color, children: [...] } }]
+   ========================================================= */
+// 가지 색: 라벤더 · 스카이 · 민트 · 코랄 · 탠저린 · 플럼 · 딥 오션 · 모카 (부드럽고 선명한 요즘 톤)
+const MM_COLORS = ['#8b7cf6', '#4f9cf9', '#2ec4a6', '#ff7a85', '#f59e42', '#e86fb4', '#3d7ea6', '#9c8577'];
+const MM_GAP_X = 46, MM_GAP_Y = 12, MM_PAD = 90;
+const mm = {
+  date: todayYmd(), year: now.getFullYear(), month: now.getMonth(),
+  mapId: null, sel: null, editing: null, newNodeId: null,
+  zoom: 1, pos: {}, undo: new Map(), pan: null,
+};
+const mmWrap = $('#mmWrap');
+const mmStage = $('#mmStage');
+
+const dayMaps = (ds = mm.date) => data.mindmaps[ds] || [];
+const curMap = () => dayMaps().find((m) => m.id === mm.mapId) || null;
+const mmNode = (text = '') => ({ id: newId(), text, color: null, children: [] });
+const countNodes = (n) => 1 + n.children.reduce((s, c) => s + countNodes(c), 0);
+const allWords = (n) => [n.text, ...n.children.flatMap(allWords)].filter(Boolean);
+function findNode(n, id, parent = null) {
+  if (n.id === id) return { node: n, parent };
+  for (const c of n.children) { const f = findNode(c, id, n); if (f) return f; }
+  return null;
+}
+
+function mmOpenDay(ds) {
+  mmCommitEdit();
+  mm.date = ds;
+  const d = parseYmd(ds);
+  mm.year = d.getFullYear();
+  mm.month = d.getMonth();
+  mm.mapId = dayMaps()[0]?.id || null;
+  mm.sel = null;
+}
+function mmOpenMap(ds, id) {
+  mmOpenDay(ds);
+  mm.mapId = id;
+}
+
+/* ----- 그리기 ----- */
+function renderMindmaps() {
+  if (!curMap()) mm.mapId = dayMaps()[0]?.id || null; // 고른 게 없으면 그 날 첫 마인드맵
+  renderMmCal();
+  renderMmList();
+  renderMmStage();
+}
+function renderMmCal() {
+  const y = mm.year, m = mm.month;
+  $('#mmMonthTitle').textContent = `${y}. ${pad(m + 1)}`;
+  const first = new Date(y, m, 1).getDay();
+  const last = new Date(y, m + 1, 0).getDate();
+  const today = todayYmd();
+  let html = DOW.map((d, i) => `<span class="rc-dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</span>`).join('');
+  html += '<span></span>'.repeat(first);
+  for (let d = 1; d <= last; d++) {
+    const ds = `${y}-${pad(m + 1)}-${pad(d)}`;
+    const dow = (first + d - 1) % 7;
+    const has = dayMaps(ds).length > 0;
+    const cls = ['rc-day', dow === 0 && 'sun', dow === 6 && 'sat', HOLIDAYS[ds] && 'holiday',
+      ds === today && 'today', ds === mm.date && 'sel', has && 'has'].filter(Boolean).join(' ');
+    html += `<button type="button" class="${cls}" data-date="${ds}" title="${m + 1}월 ${d}일${has ? ' · 마인드맵 있음' : ''}">${d}</button>`;
+  }
+  $('#mmCal').innerHTML = html;
+}
+function renderMmList() {
+  const d = parseYmd(mm.date);
+  const maps = dayMaps();
+  $('#mmListHead').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]}) 마인드맵 ${maps.length}개`;
+  $('#mmList').innerHTML = maps.length ? maps.map((m) => {
+    const t = new Date(m.createdAt).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+    return `<div class="mp-item ${m.id === mm.mapId ? 'on' : ''}" data-id="${m.id}" role="button" tabindex="0">
+      <b>${esc(m.root.text) || '<i>(중심 키워드 없음)</i>'}</b>
+      <span>🕒 ${t} · 단어 ${countNodes(m.root)}개</span>
+      <button type="button" class="mp-item-del" aria-label="이 마인드맵 지우기" title="지우기">✕</button>
+    </div>`;
+  }).join('') : '<div class="mp-list-empty">이 날의 마인드맵이 없어요.</div>';
+}
+
+// 가지 색: 직접 고른 색 → 없으면 부모 색 → 첫 가지는 차례로 기본 색
+function mmLayoutTree(map) {
+  const items = []; // { node, depth, color, side, parentId }
+  const walk = (n, depth, color, side, parentId) => {
+    items.push({ node: n, depth, color, side, parentId });
+    n.children.forEach((c, i) => {
+      // 첫 가지: 끌어서 놓은 쪽(side)이 있으면 그쪽, 없으면 앞 절반은 오른쪽·뒤 절반은 왼쪽
+      const s = depth === 0 ? (c.side || (i < Math.ceil(n.children.length / 2) ? 'right' : 'left')) : side;
+      const col = c.color || (depth === 0 ? MM_COLORS[i % MM_COLORS.length] : color);
+      walk(c, depth + 1, col, s, n.id);
+    });
+  };
+  walk(map.root, 0, map.root.color || '#6d5dfc', 'right', null);
+  return items;
+}
+
+function renderMmStage() {
+  const map = curMap();
+  $('#mmToolbar').hidden = !map;
+  if (!map) {
+    mmStage.style.width = mmStage.style.height = '';
+    mmStage.innerHTML = `<div class="mp-empty">가운데에 중심 키워드를 적고,<br>가지를 뻗어 생각을 넓혀 보세요.<br>
+      <button type="button" class="btn btn-primary" id="mmNew2">＋ 새 마인드맵</button></div>`;
+    return;
+  }
+  // 화면이 튀지 않게: 다시 그리기 전 중심 키워드의 화면 위치 기억
+  const oldRoot = mm.pos[map.root.id];
+  const oldScroll = { l: mmWrap.scrollLeft, t: mmWrap.scrollTop };
+  const z = mm.zoom;
+
+  const items = mmLayoutTree(map);
+  const byId = Object.fromEntries(items.map((it) => [it.node.id, it]));
+  const inner = document.createElement('div');
+  inner.className = 'mp-inner';
+  inner.innerHTML = '<svg class="mp-lines"></svg>' + items.map((it) => {
+    const cls = ['mp-node', it.depth === 0 ? 'd0' : it.depth === 1 ? 'd1' : 'dn',
+      it.node.id === mm.sel && 'sel'].filter(Boolean).join(' ');
+    return `<div class="${cls}" data-id="${it.node.id}" style="--c:${it.color}" data-ph="${it.depth ? '단어' : '중심 키워드'}">${esc(it.node.text)}</div>`;
+  }).join('');
+  mmStage.innerHTML = '';
+  mmStage.appendChild(inner);
+
+  // 크기 재기 → 자리 정하기 (중심 기준 왼쪽·오른쪽으로 펼침)
+  const size = {};
+  inner.querySelectorAll('.mp-node').forEach((el) => { size[el.dataset.id] = { w: el.offsetWidth, h: el.offsetHeight }; });
+  const subH = {};
+  const calcH = (n) => {
+    const kids = n.children.reduce((s, c) => s + calcH(c), 0) + MM_GAP_Y * Math.max(0, n.children.length - 1);
+    return (subH[n.id] = Math.max(size[n.id].h, kids));
+  };
+  calcH(map.root);
+  const pos = {};
+  const placeKids = (kids, side, edgeX, cy) => {
+    const total = kids.reduce((s, c) => s + subH[c.id], 0) + MM_GAP_Y * Math.max(0, kids.length - 1);
+    let y = cy - total / 2;
+    for (const c of kids) {
+      const { w, h } = size[c.id];
+      const ccy = y + subH[c.id] / 2;
+      const x = side === 'right' ? edgeX + MM_GAP_X : edgeX - MM_GAP_X - w;
+      pos[c.id] = { x, y: ccy - h / 2, w, h };
+      placeKids(c.children, side, side === 'right' ? x + w : x, ccy);
+      y += subH[c.id] + MM_GAP_Y;
+    }
+  };
+  const r = size[map.root.id];
+  pos[map.root.id] = { x: -r.w / 2, y: -r.h / 2, w: r.w, h: r.h };
+  placeKids(map.root.children.filter((c) => byId[c.id].side === 'right'), 'right', r.w / 2, 0);
+  placeKids(map.root.children.filter((c) => byId[c.id].side === 'left'), 'left', -r.w / 2, 0);
+
+  // 전체 크기 (화면보다 작으면 화면 크기로, 중심을 가운데에)
+  const ps = Object.values(pos);
+  const ex = mmExtraBounds(map); // 그림·메모지도 화면 안에 들어오게
+  const minX = Math.min(...ps.map((p) => p.x), ...ex.map((p) => p.x)), maxX = Math.max(...ps.map((p) => p.x + p.w), ...ex.map((p) => p.x + p.w));
+  const minY = Math.min(...ps.map((p) => p.y), ...ex.map((p) => p.y)), maxY = Math.max(...ps.map((p) => p.y + p.h), ...ex.map((p) => p.y + p.h));
+  const vw = mmWrap.clientWidth / z, vh = mmWrap.clientHeight / z;
+  const W = Math.max(maxX - minX + MM_PAD * 2, vw);
+  const H = Math.max(maxY - minY + MM_PAD * 2, vh);
+  const ox = W / 2 - (minX + maxX) / 2, oy = H / 2 - (minY + maxY) / 2;
+  for (const p of ps) { p.x += ox; p.y += oy; }
+  mm.pos = pos;
+
+  inner.style.width = `${W}px`;
+  inner.style.height = `${H}px`;
+  inner.style.transform = `scale(${z})`;
+  mmStage.style.width = `${W * z}px`;
+  mmStage.style.height = `${H * z}px`;
+  inner.querySelectorAll('.mp-node').forEach((el) => {
+    const p = pos[el.dataset.id];
+    el.style.left = `${p.x}px`;
+    el.style.top = `${p.y}px`;
+  });
+  // 가지 선
+  const svg = inner.querySelector('.mp-lines');
+  svg.setAttribute('width', W);
+  svg.setAttribute('height', H);
+  // 선: 부모 색 → 자기 색으로 번지는 그라데이션 + 은은한 빛 번짐
+  const lines = items.filter((it) => it.parentId).map((it) => {
+    const p = pos[it.parentId], c = pos[it.node.id];
+    const right = it.side === 'right';
+    const x1 = right ? p.x + p.w : p.x, y1 = p.y + p.h / 2;
+    const x2 = right ? c.x : c.x + c.w, y2 = c.y + c.h / 2;
+    const mx = (x1 + x2) / 2;
+    const from = byId[it.parentId].color;
+    const w = it.depth === 1 ? 4 : 2.5;
+    const d = `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;
+    return {
+      grad: `<linearGradient id="g-${it.node.id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">
+        <stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${it.color}"/></linearGradient>`,
+      path: `<path d="${d}" stroke="${it.color}" stroke-width="${w + 7}" stroke-opacity=".10" fill="none" stroke-linecap="round"/>
+        <path d="${d}" stroke="url(#g-${it.node.id})" stroke-width="${w}" fill="none" stroke-linecap="round"/>`,
+    };
+  });
+  svg.innerHTML = `<defs>${lines.map((l) => l.grad).join('')}</defs>${lines.map((l) => l.path).join('')}`;
+  // 그림 · 메모지 (마인드맵 좌표는 중심 키워드 가운데 = 0,0)
+  mm.origin = { x: ox, y: oy };
+  inner.insertAdjacentHTML('beforeend',
+    `<svg class="mp-draw" width="${W}" height="${H}"><g id="mmDrawG" transform="translate(${ox} ${oy})"></g></svg>` +
+    (map.memos || []).map(memoHtml).join(''));
+  mmRenderDraw();
+  $('#mmZoomVal').textContent = `${Math.round(z * 100)}%`;
+  renderMmColors();
+
+  // 스크롤 맞추기: 처음 열면 가운데, 아니면 중심 키워드가 제자리에 있게
+  const nr = pos[map.root.id];
+  if (oldRoot && mm.lastMap === map.id && mm.lastZoom === z) {
+    mmWrap.scrollLeft = oldScroll.l + (nr.x - oldRoot.x) * z;
+    mmWrap.scrollTop = oldScroll.t + (nr.y - oldRoot.y) * z;
+  } else mmCenter();
+  mm.lastMap = map.id;
+  mm.lastZoom = z;
+}
+function mmCenter() {
+  const map = curMap();
+  const p = map && mm.pos[map.root.id];
+  if (!p) return;
+  mmWrap.scrollLeft = (p.x + p.w / 2) * mm.zoom - mmWrap.clientWidth / 2;
+  mmWrap.scrollTop = (p.y + p.h / 2) * mm.zoom - mmWrap.clientHeight / 2;
+}
+const mmEl = (id) => mmStage.querySelector(`.mp-node[data-id="${id}"]`);
+function mmSelect(id) {
+  mm.sel = id;
+  mmStage.querySelectorAll('.mp-node').forEach((el) => el.classList.toggle('sel', el.dataset.id === id));
+  renderMmColors();
+}
+function renderMmColors() {
+  const map = curMap();
+  const f = map && mm.sel && findNode(map.root, mm.sel);
+  const cur = f ? f.node.color : undefined;
+  $('#mmColors').innerHTML = `<button type="button" class="mp-color auto ${f && !cur ? 'on' : ''}" data-color="" title="기본 색">A</button>` +
+    MM_COLORS.map((c) => `<button type="button" class="mp-color ${cur === c ? 'on' : ''}" data-color="${c}" style="background:${c}" title="가지 색 바꾸기"></button>`).join('');
+}
+
+/* ----- 바꾸기 (되돌리기 지원) ----- */
+function mmPushUndo() {
+  const map = curMap();
+  if (!map) return;
+  const st = mm.undo.get(map.id) || [];
+  st.push(JSON.stringify({ root: map.root, draw: map.draw || [], memos: map.memos || [] }));
+  if (st.length > 60) st.shift();
+  mm.undo.set(map.id, st);
+}
+function mmUndo() {
+  mmCommitEdit();
+  const map = curMap();
+  const st = map && mm.undo.get(map.id);
+  if (!st || !st.length) { toast('더 되돌릴 게 없어요'); return; }
+  Object.assign(map, JSON.parse(st.pop())); // 단어 · 그림 · 메모지를 한꺼번에 되돌림
+  if (mm.sel && !findNode(map.root, mm.sel)) mm.sel = null;
+  saveData();
+  renderMindmaps();
+}
+function mmNewMap() {
+  mmCommitEdit();
+  const map = { id: newId(), createdAt: new Date().toISOString(), root: mmNode('') };
+  (data.mindmaps[mm.date] = data.mindmaps[mm.date] || []).push(map);
+  mm.mapId = map.id;
+  saveData();
+  renderMindmaps();
+  mmStartEdit(map.root.id, true);
+}
+function mmDeleteMap(id) {
+  const list = dayMaps();
+  const i = list.findIndex((m) => m.id === id);
+  if (i < 0) return;
+  list.splice(i, 1);
+  if (!list.length) delete data.mindmaps[mm.date];
+  mm.undo.delete(id);
+  if (mm.mapId === id) { mm.mapId = dayMaps()[0]?.id || null; mm.sel = null; }
+  saveData();
+}
+function mmAdd(asChild) {
+  mmCommitEdit();
+  const map = curMap();
+  if (!map) return;
+  if (!mm.sel) mm.sel = map.root.id;
+  const f = findNode(map.root, mm.sel);
+  if (!f) return;
+  mmPushUndo();
+  const n = mmNode('');
+  if (asChild || !f.parent) f.node.children.push(n);
+  else f.parent.children.splice(f.parent.children.indexOf(f.node) + 1, 0, n);
+  mm.sel = n.id;
+  saveData();
+  renderMindmaps();
+  mmStartEdit(n.id, true);
+}
+function mmDelete() {
+  mmCommitEdit();
+  const map = curMap();
+  if (!map || !mm.sel) { toast('지울 단어를 먼저 골라 주세요'); return; }
+  const f = findNode(map.root, mm.sel);
+  if (!f) return;
+  if (!f.parent) {
+    if (!confirm(`'${map.root.text || '이 마인드맵'}' 마인드맵 전체를 지울까요?`)) return;
+    mmDeleteMap(map.id);
+    renderMindmaps();
+    return;
+  }
+  const kids = countNodes(f.node) - 1;
+  if (kids && !confirm(`'${f.node.text}'와 그 아래 단어 ${kids}개를 함께 지울까요?`)) return;
+  mmPushUndo();
+  f.parent.children.splice(f.parent.children.indexOf(f.node), 1);
+  mm.sel = f.parent.id;
+  saveData();
+  renderMindmaps();
+  mmWrap.focus({ preventScroll: true });
+}
+function mmSetColor(c) {
+  const map = curMap();
+  const f = map && mm.sel && findNode(map.root, mm.sel);
+  if (!f) { toast('색을 바꿀 단어를 먼저 골라 주세요'); return; }
+  mmPushUndo();
+  f.node.color = c || null;
+  saveData();
+  renderMmStage();
+}
+
+/* ----- 글자 고치기 ----- */
+function mmStartEdit(id, isNew = false) {
+  const el = mmEl(id);
+  if (!el) return;
+  mm.editing = id;
+  mm.newNodeId = isNew ? id : null;
+  mmSelect(id);
+  el.contentEditable = 'true';
+  el.classList.add('editing');
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  const s = getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+}
+// 고친 글자 저장 (cancel = 원래대로)
+function mmCommitEdit(cancel = false) {
+  const id = mm.editing;
+  if (!id) return;
+  mm.editing = null;
+  const map = curMap();
+  const el = mmEl(id);
+  const f = map && findNode(map.root, id);
+  const isNew = mm.newNodeId === id;
+  mm.newNodeId = null;
+  if (!f) return;
+  const text = cancel ? f.node.text : (el ? el.textContent.replace(/\s+/g, ' ').trim() : f.node.text);
+  if (!text) {
+    if (!f.parent) {
+      if (!f.node.children.length && !(map.draw || []).length && !(map.memos || []).length) { mmDeleteMap(map.id); renderMindmaps(); return; } // 비워 둔 새 마인드맵은 없앰
+    } else if (isNew) { // 새로 만든 칸을 비워 두면 없앰
+      f.parent.children.splice(f.parent.children.indexOf(f.node), 1);
+      mm.undo.get(map.id)?.pop();
+      mm.sel = f.parent.id;
+      saveData();
+      renderMindmaps();
+      return;
+    }
+    renderMmStage(); // 이미 있던 단어는 지우지 않고 원래 글자로
+    return;
+  }
+  if (text !== f.node.text) {
+    if (!isNew) mmPushUndo();
+    f.node.text = text;
+    saveData();
+  }
+  renderMmList();
+  renderMmCal();
+  renderMmStage();
+}
+
+/* ----- 이벤트 ----- */
+$('#mmCal').addEventListener('click', (e) => {
+  const day = e.target.closest('.rc-day');
+  if (!day) return;
+  mmOpenDay(day.dataset.date);
+  renderMindmaps();
+});
+function moveMmMonth(delta) {
+  const d = new Date(mm.year, mm.month + delta, 1);
+  mm.year = d.getFullYear();
+  mm.month = d.getMonth();
+  renderMmCal();
+}
+$('#mmPrev').addEventListener('click', () => moveMmMonth(-1));
+$('#mmNext').addEventListener('click', () => moveMmMonth(1));
+$('#mmToday').addEventListener('click', () => { mmOpenDay(todayYmd()); renderMindmaps(); });
+$('#mmNew').addEventListener('click', mmNewMap);
+$('#mmList').addEventListener('click', (e) => {
+  const item = e.target.closest('.mp-item');
+  if (!item) return;
+  if (e.target.closest('.mp-item-del')) {
+    const m = dayMaps().find((x) => x.id === item.dataset.id);
+    if (m && confirm(`'${m.root.text || '제목 없는'}' 마인드맵을 지울까요?`)) { mmDeleteMap(m.id); renderMindmaps(); }
+    return;
+  }
+  mmCommitEdit();
+  mm.mapId = item.dataset.id;
+  mm.sel = null;
+  renderMindmaps();
+});
+$('#mmList').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList.contains('mp-item')) e.target.click(); });
+$('#mmAddChild').addEventListener('click', () => mmAdd(true));
+$('#mmAddSib').addEventListener('click', () => mmAdd(false));
+$('#mmEdit').addEventListener('click', () => {
+  const map = curMap();
+  if (map) mmStartEdit(mm.sel || map.root.id);
+});
+$('#mmDel').addEventListener('click', mmDelete);
+$('#mmUndo').addEventListener('click', mmUndo);
+$('#mmColors').addEventListener('click', (e) => {
+  const b = e.target.closest('.mp-color');
+  if (b) mmSetColor(b.dataset.color);
+});
+function mmSetZoom(z) {
+  mmCommitEdit();
+  const wrapW = mmWrap.clientWidth / 2, wrapH = mmWrap.clientHeight / 2;
+  const cx = (mmWrap.scrollLeft + wrapW) / mm.zoom, cy = (mmWrap.scrollTop + wrapH) / mm.zoom;
+  mm.zoom = Math.min(2, Math.max(0.4, Math.round(z * 10) / 10));
+  mm.lastZoom = mm.zoom;
+  renderMmStage();
+  mmWrap.scrollLeft = cx * mm.zoom - wrapW;
+  mmWrap.scrollTop = cy * mm.zoom - wrapH;
+}
+$('#mmZoomIn').addEventListener('click', () => mmSetZoom(mm.zoom + 0.1));
+$('#mmZoomOut').addEventListener('click', () => mmSetZoom(mm.zoom - 0.1));
+$('#mmCenter').addEventListener('click', mmCenter);
+mmWrap.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey || !curMap()) return; // Ctrl + 휠 = 확대·축소
+  e.preventDefault();
+  mmSetZoom(mm.zoom + (e.deltaY < 0 ? 0.1 : -0.1));
+}, { passive: false });
+
+// 단어 누르기: 한 번 = 고르기, 고른 단어를 한 번 더(또는 두 번 누르기) = 글자 고치기
+// 고치는 중에 다른 곳을 누르면: 먼저 저장하고, 누른 단어를 고름
+mmStage.addEventListener('pointerdown', (e) => {
+  if (!mm.editing) return;
+  const node = e.target.closest('.mp-node');
+  if (node && node.dataset.id === mm.editing) return;
+  const id = node && node.dataset.id;
+  mmCommitEdit();
+  mmSelect(id && mmEl(id) ? id : null);
+  mm.skipClick = true;
+});
+mmStage.addEventListener('click', (e) => {
+  if (e.target.closest('#mmNew2')) { mmNewMap(); return; }
+  if (mm.skipClick) { mm.skipClick = false; mmWrap.focus({ preventScroll: true }); return; }
+  if (mm.panMoved) { mm.panMoved = false; return; }
+  const node = e.target.closest('.mp-node');
+  if (node && node.dataset.id === mm.editing) return;
+  if (!node) { mmCommitEdit(); mmSelect(null); return; }
+  if (mm.editing) mmCommitEdit();
+  const id = node.dataset.id;
+  if (mm.sel === id) { mmStartEdit(id); return; }
+  mmSelect(id);
+  mmWrap.focus({ preventScroll: true });
+});
+// 빈 곳을 끌면 화면 이동 (마우스) — 손가락은 기본 스크롤
+mmWrap.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('.mp-node')) return;
+  mm.pan = { x: e.clientX, y: e.clientY, l: mmWrap.scrollLeft, t: mmWrap.scrollTop };
+  mm.panMoved = false;
+});
+window.addEventListener('pointermove', (e) => {
+  if (!mm.pan) return;
+  const dx = e.clientX - mm.pan.x, dy = e.clientY - mm.pan.y;
+  if (Math.abs(dx) + Math.abs(dy) > 4) { mm.panMoved = true; mmWrap.classList.add('panning'); }
+  mmWrap.scrollLeft = mm.pan.l - dx;
+  mmWrap.scrollTop = mm.pan.t - dy;
+});
+window.addEventListener('pointerup', () => {
+  if (!mm.pan) return;
+  mm.pan = null;
+  mmWrap.classList.remove('panning');
+  setTimeout(() => { mm.panMoved = false; }, 0);
+});
+
+// 키보드: 고친 글자 / 고른 단어
+mmWrap.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return; // 한글 입력 중
+  if (mm.editing) {
+    if (e.key === 'Enter') { e.preventDefault(); mmCommitEdit(); mmWrap.focus({ preventScroll: true }); }
+    else if (e.key === 'Tab') { e.preventDefault(); mmCommitEdit(); if (curMap()) mmAdd(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); mmCommitEdit(true); mmWrap.focus({ preventScroll: true }); }
+    return;
+  }
+  if (!curMap()) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); mmUndo(); return; }
+  if (!mm.sel) return;
+  if (e.key === 'Tab') { e.preventDefault(); mmAdd(true); }
+  else if (e.key === 'Enter') { e.preventDefault(); mmAdd(false); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); mmDelete(); }
+  else if (e.key === 'F2' || e.key === ' ') { e.preventDefault(); mmStartEdit(mm.sel); }
+  else if (e.key === 'Escape') mmSelect(null);
+});
+
+/* ----- 단어를 끌어서 놓으면 그 자리 쪽에 새 가지 ----- */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function mmStagePoint(e) { // 화면 좌표 → 마인드맵 안 좌표
+  const r = mmStage.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / mm.zoom, y: (e.clientY - r.top) / mm.zoom };
+}
+mmStage.addEventListener('pointerdown', (e) => {
+  const node = e.target.closest('.mp-node');
+  if (!node || mm.editing || e.button > 0) return;
+  mm.drag = { id: node.dataset.id, x: e.clientX, y: e.clientY, on: false };
+});
+window.addEventListener('pointermove', (e) => {
+  const d = mm.drag;
+  if (!d) return;
+  if (!d.on) {
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return; // 살짝 움직인 건 그냥 누르기
+    d.on = true;
+    const inner = mmStage.querySelector('.mp-inner');
+    const src = mmEl(d.id);
+    if (!inner || !src) { mm.drag = null; return; }
+    d.color = getComputedStyle(src).getPropertyValue('--c').trim() || '#7f77dd';
+    src.classList.add('drag-src');
+    d.line = document.createElementNS(SVG_NS, 'path');
+    d.line.setAttribute('class', 'mp-drag-line');
+    d.line.setAttribute('stroke', d.color);
+    inner.querySelector('.mp-lines').appendChild(d.line);
+    d.ghost = document.createElement('div');
+    d.ghost.className = 'mp-ghost';
+    d.ghost.style.setProperty('--c', d.color);
+    d.ghost.textContent = '＋ 새 단어';
+    inner.appendChild(d.ghost);
+    mmWrap.classList.add('branching');
+  }
+  const p = mm.pos[d.id];
+  const pt = mmStagePoint(e);
+  const right = pt.x >= p.x + p.w / 2;
+  const x1 = right ? p.x + p.w : p.x, y1 = p.y + p.h / 2;
+  const mx = (x1 + pt.x) / 2;
+  d.line.setAttribute('d', `M${x1} ${y1} C${mx} ${y1} ${mx} ${pt.y} ${pt.x} ${pt.y}`);
+  d.ghost.style.left = `${pt.x}px`;
+  d.ghost.style.top = `${pt.y}px`;
+  d.ghost.classList.toggle('left', !right);
+  // 끝에 놓을 곳이 안 보이면 화면을 조금씩 밀어 줌
+  const r = mmWrap.getBoundingClientRect(), edge = 30;
+  if (e.clientX < r.left + edge) mmWrap.scrollLeft -= 12; else if (e.clientX > r.right - edge) mmWrap.scrollLeft += 12;
+  if (e.clientY < r.top + edge) mmWrap.scrollTop -= 12; else if (e.clientY > r.bottom - edge) mmWrap.scrollTop += 12;
+});
+function mmEndDrag(e, cancel) {
+  const d = mm.drag;
+  mm.drag = null;
+  if (!d || !d.on) return;
+  d.line?.remove();
+  d.ghost?.remove();
+  mmEl(d.id)?.classList.remove('drag-src');
+  mmWrap.classList.remove('branching');
+  mm.skipClick = true; // 끌기가 끝나며 생기는 '누르기'는 무시
+  setTimeout(() => { mm.skipClick = false; }, 0);
+  if (cancel) return;
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  if (!under || !mmWrap.contains(under) || under.closest('.mp-node')) return; // 다른 단어 위·밖에 놓으면 취소
+  const map = curMap();
+  const f = map && findNode(map.root, d.id);
+  if (!f) return;
+  const pt = mmStagePoint(e);
+  mmPushUndo();
+  const n = mmNode('');
+  const kids = f.node.children;
+  let group = kids;
+  if (!f.parent) {
+    // 중심 키워드에서 끌면: 놓은 쪽(왼쪽/오른쪽)에 붙이고, 지금 있는 가지들의 쪽도 그대로 고정
+    const sides = Object.fromEntries(mmLayoutTree(map).map((it) => [it.node.id, it.side]));
+    kids.forEach((c) => { c.side = sides[c.id]; });
+    const rp = mm.pos[map.root.id];
+    n.side = pt.x < rp.x + rp.w / 2 ? 'left' : 'right';
+    group = kids.filter((c) => c.side === n.side);
+  }
+  // 놓은 높이에 맞춰 형제들 사이에 끼워 넣기
+  const below = group.find((c) => mm.pos[c.id] && mm.pos[c.id].y + mm.pos[c.id].h / 2 > pt.y);
+  if (below) kids.splice(kids.indexOf(below), 0, n);
+  else if (group.length) kids.splice(kids.indexOf(group[group.length - 1]) + 1, 0, n);
+  else kids.push(n);
+  mm.sel = n.id;
+  saveData();
+  renderMindmaps();
+  mmStartEdit(n.id, true);
+}
+window.addEventListener('pointerup', (e) => mmEndDrag(e, false));
+window.addEventListener('pointercancel', (e) => mmEndDrag(e, true));
+// 고치던 칸 밖을 누르면 저장
+mmStage.addEventListener('focusout', (e) => {
+  if (mm.editing && e.target.dataset?.id === mm.editing) setTimeout(() => { if (mm.editing === e.target.dataset.id && document.activeElement !== e.target) mmCommitEdit(); }, 0);
+});
+// 붙여넣기는 글자만, 한 줄로
+mmStage.addEventListener('paste', (e) => {
+  if (!mm.editing) return;
+  e.preventDefault();
+  document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s+/g, ' '));
+});
+// 도구 버튼을 눌러도 고치던 글자가 먼저 저장되게
+$('#mmToolbar').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+window.addEventListener('resize', () => {
+  if (view.section === 'records' && view.recTab === 'mindmap' && !mm.editing && !document.activeElement?.classList.contains('mp-memo-text')) renderMmStage(); // 메모지에 쓰는 중(폰 키보드)엔 다시 그리지 않음
+});
+
+/* ----- 그림판 · 메모지 -----
+   map.draw  = [{ id, tool: 'pen'|'hl', color, w, pts: [[x, y], ...] }]
+   map.memos = [{ id, x, y, w, h, text, bg }]   (좌표: 중심 키워드 가운데 = 0,0) */
+const MM_PEN_COLORS = ['#2c2c2a', ...MM_COLORS];
+const MM_MEMO_BGS = ['#fff3a8', '#ffd6e0', '#d3f5e8', '#d9eaff', '#e9e1ff', '#ffe3c8', '#ffffff'];
+Object.assign(mm, { tool: 'map', penColor: '#2c2c2a', penW: 4 });
+
+function mmExtraBounds(map) {
+  const out = (map.memos || []).map((m) => ({ x: m.x, y: m.y, w: m.w, h: m.h }));
+  for (const s of map.draw || []) {
+    const xs = s.pts.map((p) => p[0]), ys = s.pts.map((p) => p[1]);
+    const minX = Math.min(...xs), minY = Math.min(...ys);
+    out.push({ x: minX - s.w, y: minY - s.w, w: Math.max(...xs) - minX + s.w * 2, h: Math.max(...ys) - minY + s.w * 2 });
+  }
+  return out;
+}
+const strokeD = (pts) => pts.length === 1
+  ? `M${pts[0][0]} ${pts[0][1]} l0.01 0`
+  : 'M' + pts.map((p) => `${p[0]} ${p[1]}`).join(' L');
+function strokeAttrs(s) {
+  return `d="${strokeD(s.pts)}" stroke="${s.color}" stroke-width="${s.tool === 'hl' ? s.w * 4 : s.w}"
+    stroke-opacity="${s.tool === 'hl' ? 0.35 : 1}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
+}
+function mmRenderDraw() {
+  const g = $('#mmDrawG');
+  const map = curMap();
+  if (g && map) g.innerHTML = (map.draw || []).map((s) => `<path ${strokeAttrs(s)}/>`).join('');
+}
+function memoHtml(m) {
+  return `<div class="mp-memo" data-id="${m.id}" style="left:${m.x + mm.origin.x}px;top:${m.y + mm.origin.y}px;width:${m.w}px;height:${m.h}px;--bg:${m.bg}">
+    <div class="mp-memo-bar" title="끌어서 옮기기">
+      <button type="button" class="mp-memo-color" title="메모지 색 바꾸기" aria-label="메모지 색 바꾸기"></button>
+      <button type="button" class="mp-memo-del" title="메모지 떼기" aria-label="메모지 떼기">✕</button>
+    </div>
+    <textarea class="mp-memo-text" placeholder="메모를 적어요" spellcheck="false">${esc(m.text)}</textarea>
+    <span class="mp-memo-size" title="크기 조절"></span>
+  </div>`;
+}
+// 마인드맵 좌표 (중심 키워드 가운데 = 0,0)
+function mmMapPoint(e) {
+  const p = mmStagePoint(e);
+  return [Math.round((p.x - mm.origin.x) * 10) / 10, Math.round((p.y - mm.origin.y) * 10) / 10];
+}
+const mmMemo = (id) => (curMap()?.memos || []).find((m) => m.id === id);
+
+function mmSetTool(t) {
+  mmCommitEdit();
+  mm.tool = t;
+  document.querySelectorAll('#mmModes [data-mmtool]').forEach((b) => b.classList.toggle('on', b.dataset.mmtool === t));
+  const draw = t === 'pen' || t === 'hl';
+  $('#mmMapOpts').hidden = t !== 'map';
+  $('#mmPenOpts').hidden = !draw;
+  $('#mmToolHint').hidden = !(t === 'eraser' || t === 'memo');
+  $('#mmToolHint').textContent = t === 'eraser' ? '지울 선 위를 문질러요' : '메모지를 붙일 곳을 눌러요';
+  mmWrap.classList.remove('tool-map', 'tool-pen', 'tool-hl', 'tool-eraser', 'tool-memo', 'tool-draw');
+  mmWrap.classList.add(`tool-${t}`);
+  if (draw || t === 'eraser') mmWrap.classList.add('tool-draw');
+  if (t !== 'map') mmSelect(null);
+  renderMmPenColors();
+}
+function renderMmPenColors() {
+  $('#mmPenColors').innerHTML = MM_PEN_COLORS.map((c) =>
+    `<button type="button" class="mp-color ${c === mm.penColor ? 'on' : ''}" data-color="${c}" style="background:${c}" title="펜 색"></button>`).join('');
+}
+$('#mmModes').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mmtool]');
+  if (b) mmSetTool(b.dataset.mmtool);
+});
+$('#mmPenColors').addEventListener('click', (e) => {
+  const b = e.target.closest('.mp-color');
+  if (!b) return;
+  mm.penColor = b.dataset.color;
+  renderMmPenColors();
+});
+$('#mmPenWidth').addEventListener('change', (e) => { mm.penW = Number(e.target.value); });
+
+// 지우개: 지점 근처를 지나는 선을 통째로 지움
+function mmEraseAt(pt) {
+  const map = curMap();
+  const before = (map.draw || []).length;
+  map.draw = (map.draw || []).filter((s) => {
+    const r = (s.tool === 'hl' ? s.w * 2 : s.w / 2) + 8;
+    for (let i = 0; i < s.pts.length; i++) {
+      const a = s.pts[i], b = s.pts[i + 1] || a;
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const t = dx || dy ? Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / (dx * dx + dy * dy))) : 0;
+      if (Math.hypot(pt[0] - a[0] - t * dx, pt[1] - a[1] - t * dy) <= r) return false;
+    }
+    return true;
+  });
+  if (map.draw.length !== before) { mm.act.erased = true; mmRenderDraw(); }
+}
+
+// 그리기 · 지우기 · 메모지 붙이기/옮기기는 먼저 가로채서 처리 (단어·화면 이동 동작과 겹치지 않게)
+mmWrap.addEventListener('pointerdown', (e) => {
+  const map = curMap();
+  if (!map || e.button > 0) return;
+  const memo = e.target.closest('.mp-memo');
+  const draw = mm.tool === 'pen' || mm.tool === 'hl' || mm.tool === 'eraser';
+  if (!memo && !draw) return;
+  if (!e.target.closest('.mp-stage')) return;
+  e.stopPropagation();
+  if (mm.editing) { mmCommitEdit(); return; }
+  if (memo) { // 메모지: 윗줄을 끌면 이동, 오른쪽 아래 모서리를 끌면 크기
+    const m = mmMemo(memo.dataset.id);
+    const kind = e.target.closest('.mp-memo-size') ? 'size' : e.target.closest('.mp-memo-bar') && !e.target.closest('button') ? 'move' : null;
+    if (!m || !kind) return;
+    e.preventDefault();
+    mmPushUndo();
+    mm.act = { kind, m, el: memo, sx: e.clientX, sy: e.clientY, x: m.x, y: m.y, w: m.w, h: m.h, moved: false };
+    memo.classList.add('lift');
+    return;
+  }
+  e.preventDefault();
+  mmWrap.setPointerCapture?.(e.pointerId);
+  const pt = mmMapPoint(e);
+  mmPushUndo();
+  if (mm.tool === 'eraser') { mm.act = { kind: 'erase', erased: false }; mmEraseAt(pt); return; }
+  const s = { id: newId(), tool: mm.tool, color: mm.penColor, w: mm.penW, pts: [pt] };
+  const path = document.createElementNS(SVG_NS, 'path');
+  $('#mmDrawG').appendChild(path);
+  mm.act = { kind: 'draw', s, path };
+  for (const [k, v] of Object.entries({ stroke: s.color, 'stroke-width': s.tool === 'hl' ? s.w * 4 : s.w, 'stroke-opacity': s.tool === 'hl' ? 0.35 : 1, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', d: strokeD(s.pts) })) path.setAttribute(k, v);
+}, true);
+window.addEventListener('pointermove', (e) => {
+  const a = mm.act;
+  if (!a) return;
+  if (a.kind === 'draw') {
+    const pt = mmMapPoint(e);
+    const last = a.s.pts[a.s.pts.length - 1];
+    if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 1.5) return;
+    a.s.pts.push(pt);
+    a.path.setAttribute('d', strokeD(a.s.pts));
+  } else if (a.kind === 'erase') {
+    mmEraseAt(mmMapPoint(e));
+  } else {
+    const dx = (e.clientX - a.sx) / mm.zoom, dy = (e.clientY - a.sy) / mm.zoom;
+    if (Math.abs(dx) + Math.abs(dy) > 2) a.moved = true;
+    if (a.kind === 'move') {
+      a.m.x = Math.round(a.x + dx); a.m.y = Math.round(a.y + dy);
+      a.el.style.left = `${a.m.x + mm.origin.x}px`; a.el.style.top = `${a.m.y + mm.origin.y}px`;
+    } else {
+      a.m.w = Math.max(110, Math.round(a.w + dx)); a.m.h = Math.max(80, Math.round(a.h + dy));
+      a.el.style.width = `${a.m.w}px`; a.el.style.height = `${a.m.h}px`;
+    }
+  }
+});
+function mmEndAct() {
+  const a = mm.act;
+  mm.act = null;
+  if (!a) return;
+  const map = curMap();
+  if (a.kind === 'draw') { (map.draw = map.draw || []).push(a.s); saveData(); renderMmStage(); return; }
+  if (a.kind === 'erase') { if (a.erased) { saveData(); renderMmStage(); } else mm.undo.get(map.id)?.pop(); return; }
+  a.el.classList.remove('lift');
+  if (!a.moved) { mm.undo.get(map.id)?.pop(); return; }
+  saveData();
+  renderMmStage(); // 바깥으로 옮겼으면 화면을 넓힘
+}
+window.addEventListener('pointerup', mmEndAct);
+window.addEventListener('pointercancel', mmEndAct);
+
+// 누르기: 메모지 모드면 빈 곳에 메모지 붙이기 / 메모지 안 버튼
+mmWrap.addEventListener('click', (e) => {
+  const map = curMap();
+  if (!map || !e.target.closest('.mp-stage')) return;
+  const memo = e.target.closest('.mp-memo');
+  if (memo) {
+    e.stopPropagation();
+    const m = mmMemo(memo.dataset.id);
+    if (!m) return;
+    if (e.target.closest('.mp-memo-del')) {
+      mmPushUndo();
+      map.memos = map.memos.filter((x) => x !== m);
+      saveData();
+      renderMmStage();
+      toast('메모지를 뗐어요 (되돌리기로 다시 붙일 수 있어요)');
+    } else if (e.target.closest('.mp-memo-color')) {
+      mmPushUndo();
+      m.bg = MM_MEMO_BGS[(MM_MEMO_BGS.indexOf(m.bg) + 1) % MM_MEMO_BGS.length];
+      memo.style.setProperty('--bg', m.bg);
+      saveData();
+    }
+    return;
+  }
+  if (mm.tool === 'pen' || mm.tool === 'hl' || mm.tool === 'eraser') { e.stopPropagation(); return; }
+  if (mm.tool !== 'memo' || e.target.closest('.mp-node')) return;
+  e.stopPropagation();
+  const [x, y] = mmMapPoint(e);
+  mmPushUndo();
+  const m = { id: newId(), x: Math.round(x - 20), y: Math.round(y - 14), w: 180, h: 130, text: '', bg: MM_MEMO_BGS[0] };
+  (map.memos = map.memos || []).push(m);
+  saveData();
+  mmSetTool('map');
+  renderMmStage();
+  mmStage.querySelector(`.mp-memo[data-id="${m.id}"] textarea`)?.focus({ preventScroll: true });
+}, true);
+// 메모지에 글 쓰기
+mmStage.addEventListener('input', (e) => {
+  const ta = e.target.closest('.mp-memo-text');
+  const m = ta && mmMemo(ta.closest('.mp-memo').dataset.id);
+  if (!m) return;
+  m.text = ta.value;
+  saveData();
+});
+// 메모지에 쓰는 동안엔 Tab·Enter·Delete가 단어 기능으로 가지 않게
+mmWrap.addEventListener('keydown', (e) => {
+  if (e.target.closest?.('.mp-memo-text')) { e.stopPropagation(); return; }
+  if (e.key === 'Escape' && mm.tool !== 'map') { mmSetTool('map'); e.stopPropagation(); }
+}, true);
+mmSetTool('map');
+
+// 키워드 검색용: 모든 마인드맵
+function allMaps() {
+  const out = [];
+  for (const [ds, list] of Object.entries(data.mindmaps)) for (const m of list) out.push({ ds, m });
+  return out.sort((a, b) => b.ds.localeCompare(a.ds) || b.m.createdAt.localeCompare(a.m.createdAt));
+}
+const mapWords = (m) => [...allWords(m.root), ...(m.memos || []).map((x) => x.text).filter(Boolean)];
+function mapMatches(m, terms) {
+  const words = mapWords(m).map((w) => w.toLowerCase());
+  const ok = (t) => words.some((w) => w.includes(t.toLowerCase()));
+  return view.kw.match === 'all' ? terms.every(ok) : terms.some(ok);
+}
+function mmCard(ds, m, terms) {
+  const d = parseYmd(ds);
+  const low = terms.map((t) => t.toLowerCase());
+  const hits = mapWords(m).filter((w) => low.some((t) => w.toLowerCase().includes(t)));
+  return `<button type="button" class="kw-card mp-card" data-date="${ds}" data-map="${m.id}" title="마인드맵에서 열기">
+    <div class="kw-card-top">
+      <span class="kw-card-date">${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()} (${DOW[d.getDay()]})</span>
+      <span class="kw-card-extra">🧠 마인드맵 · 단어 ${countNodes(m.root)}개</span>
+    </div>
+    <div class="kw-card-text"><b>${highlight(m.root.text || '(중심 키워드 없음)', terms)}</b></div>
+    <div class="kw-card-tags">${hits.slice(0, 12).map((w) => `<span class="tag hit">${highlight(w, terms)}</span>`).join('')}</div>
+  </button>`;
+}
 
 /* ---------- 시작 ---------- */
 pruneEmptyNotes(); // 지난번에 열기만 하고 안 쓴 노트 정리
