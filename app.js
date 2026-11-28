@@ -1258,6 +1258,8 @@ goalPage.addEventListener('click', (e) => {
    ========================================================= */
 const NOTE_W = 760;        // 그림 좌표의 기준 너비
 const NOTE_MIN_H = 560;    // 새 노트 종이 높이 (기준 좌표)
+// 종이 디자인: 메모장(줄 노트) · 스케치북(하얀 종이) · 줄눈 일기장(점선 가로줄)
+const PAPERS = [['memo', '메모장'], ['sketch', '스케치북'], ['grid', '줄눈 일기장']];
 const PAPER_STEP = 240;    // 늘리기·줄이기 한 번에 바뀌는 높이
 // 글씨·그림 색 (검정 다음 색 계열 순서: 빨강·분홍 → 주황·피치 → 노랑 → 브라운 → 초록 → 파랑 → 보라 → 밝은 무채색)
 const PEN_PALETTE = [
@@ -1289,10 +1291,10 @@ const noteById = (id) => dayNotes().find((n) => n.id === id);
 const noteEl = (id) => recBody.querySelector(`.note[data-id="${id}"]`);
 const editingNote = () => (rec.editId ? noteById(rec.editId) : null);
 const round1 = (n) => Math.round(n * 10) / 10;
-const fixNote = (n) => { n.draw = n.draw || []; n.chips = n.chips || []; n.photos = n.photos || []; n.stickers = n.stickers || []; n.tags = n.tags || []; return n; };
+const fixNote = (n) => { n.draw = n.draw || []; n.chips = n.chips || []; n.photos = n.photos || []; n.stickers = n.stickers || []; n.tags = n.tags || []; n.paper = n.paper || 'memo'; return n; };
 
-function newNote(ds) {
-  const n = { id: newId(), createdAt: new Date().toISOString(), html: '', draw: [], chips: [], photos: [], stickers: [], tags: [], h: NOTE_MIN_H };
+function newNote(ds, paper = 'memo') {
+  const n = { id: newId(), createdAt: new Date().toISOString(), paper, html: '', draw: [], chips: [], photos: [], stickers: [], tags: [], h: NOTE_MIN_H };
   (data.records[ds] = data.records[ds] || []).push(n);
   saveData();
   return n;
@@ -1431,7 +1433,7 @@ function noteHtml(n) {
   const actions = editing
     ? `<button type="button" class="btn note-cancel">취소</button><button type="button" class="btn btn-primary note-save">저장</button>`
     : `<button type="button" class="btn note-edit">✏️ 수정</button><button type="button" class="btn btn-danger-text note-del">삭제</button>`;
-  return `<article class="note ${editing ? 'editing' : ''}" data-id="${n.id}">
+  return `<article class="note paper-${n.paper} ${editing ? 'editing' : ''}" data-id="${n.id}">
     <header class="note-head">
       <span class="note-date">${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${DOW[d.getDay()]}요일</span>
       <span class="note-time">🕒 ${when}</span>
@@ -1448,6 +1450,11 @@ function noteHtml(n) {
     ${editing ? `<div class="note-foot">
       <button type="button" class="note-shrink">↑ 종이 줄이기</button>
       <button type="button" class="note-grow">↓ 종이 늘리기</button>
+      <label class="note-paper-pick">종이
+        <select class="paper-select" aria-label="종이 바꾸기">
+          ${PAPERS.map(([key, name]) => `<option value="${key}" ${key === n.paper ? 'selected' : ''}>${name}</option>`).join('')}
+        </select>
+      </label>
     </div>` : ''}
   </article>`;
 }
@@ -1498,6 +1505,7 @@ function layoutNote(n) {
     placeChip(chipEl, n.chips.find((c) => c.id === chipEl.dataset.chip), s);
     autoGrow(chipEl.querySelector('textarea'));
   });
+  if (editing) markSelChip();
 }
 const scaleOf = (el) => (el.querySelector('.note-paper').clientWidth || NOTE_W) / NOTE_W;
 // 글·그림·메모칩·사진이 있는 가장 아래 (기준 좌표)
@@ -1671,6 +1679,96 @@ $('#emojiPanel').addEventListener('click', (e) => {
   if (emoji.mode === 'text') insertEmojiText(em.dataset.e);
   else addSticker(em.dataset.e);
 });
+/* ---------- 수정 중: 종이 바꾸기 · 메모칩 색·모양 (도구 모음) ---------- */
+rec.selChip = null; // 고른 메모칩 (마지막으로 누른 메모칩)
+const TOOL_PANELS = ['#recPalette', '#emojiPanel', '#paperPanel', '#chipStylePanel'];
+// 도구 모음 버튼 바로 아래에 칸 열기 (다른 칸은 닫음)
+function openToolPanel(panel, btn) {
+  if (!panel.hidden) { panel.hidden = true; return; }
+  TOOL_PANELS.forEach((sel) => { if ($(sel) !== panel) $(sel).hidden = true; });
+  const b = btn.getBoundingClientRect();
+  const main = panel.parentElement.getBoundingClientRect();
+  panel.hidden = false;
+  panel.style.left = `${Math.max(8, Math.min(b.left - main.left, main.width - panel.offsetWidth - 8))}px`;
+  panel.style.top = `${b.bottom - main.top + 4}px`;
+}
+
+function renderPaperPanel() {
+  const n = editingNote();
+  document.querySelectorAll('#paperPanelChoices .paper-choice').forEach((b) => b.classList.toggle('on', !!n && b.dataset.paper === n.paper));
+}
+function setNotePaper(paper) {
+  const n = editingNote();
+  if (!n || n.paper === paper) return;
+  const el = noteEl(n.id);
+  el.classList.remove(`paper-${n.paper}`);
+  n.paper = paper;
+  el.classList.add(`paper-${n.paper}`);
+  const sel = el.querySelector('.paper-select');
+  if (sel) sel.value = paper;
+  saveData();
+}
+
+const selectedChip = () => editingNote()?.chips.find((c) => c.id === rec.selChip) || null;
+function markSelChip() {
+  recBody.querySelectorAll('.chip').forEach((ch) => ch.classList.toggle('sel', ch.dataset.chip === rec.selChip && !!editingNote()));
+}
+function renderChipStylePanel() {
+  const c = selectedChip();
+  const bg = c ? c.bg : (rec.chipBg || '#faeeda');
+  const shape = c ? (c.shape || 'note') : (rec.chipShape || 'note');
+  $('#chipStyleHint').textContent = c ? '· 고른 메모칩이 바뀌어요' : '· 새로 붙일 메모칩 (메모칩을 누르면 그 칩이 바뀌어요)';
+  $('#chipStyleColors').innerHTML = MEMO_COLORS.map(([c2, name]) =>
+    `<button type="button" class="cp-color ${c2 === bg ? 'on' : ''}" data-bg="${c2}" style="background:${c2}" title="${name}"></button>`).join('');
+  $('#chipStyleShapes').innerHTML = MEMO_SHAPES.map(([key, icon, name]) =>
+    `<button type="button" class="cp-shape ${key === shape ? 'on' : ''}" data-shape="${key}" title="${name}">${icon}</button>`).join('');
+}
+
+['#paperPanel', '#chipStylePanel'].forEach((sel) => $(sel).addEventListener('mousedown', (e) => {
+  if (e.target.closest('button')) e.preventDefault(); // 글에서 커서가 빠지지 않게
+}));
+$('#paperPanelChoices').addEventListener('click', (e) => {
+  const b = e.target.closest('.paper-choice');
+  if (!b) return;
+  setNotePaper(b.dataset.paper);
+  renderPaperPanel();
+});
+$('#chipStylePanel').addEventListener('click', (e) => {
+  const pick = e.target.closest('.cp-color, .cp-shape');
+  if (!pick) return;
+  if (pick.dataset.bg) rec.chipBg = pick.dataset.bg;
+  if (pick.dataset.shape) rec.chipShape = pick.dataset.shape;
+  const c = selectedChip();
+  if (c) {
+    const n = editingNote();
+    const el = noteEl(n.id);
+    pushUndo(n);
+    if (pick.dataset.bg) c.bg = pick.dataset.bg;
+    if (pick.dataset.shape) c.shape = pick.dataset.shape;
+    const chipEl = el.querySelector(`.chip[data-chip="${c.id}"]`);
+    placeChip(chipEl, c, scaleOf(el));
+    autoGrow(chipEl.querySelector('textarea'));
+    fitPaper(el, n);
+    saveData();
+  }
+  renderChipStylePanel();
+});
+// 메모칩을 누르면 '고른 메모칩'이 됨
+recBody.addEventListener('pointerdown', (e) => {
+  const chipEl = e.target.closest('.note.editing .chip');
+  if (!chipEl) return;
+  rec.selChip = chipEl.dataset.chip;
+  markSelChip();
+  if (!$('#chipStylePanel').hidden) renderChipStylePanel();
+}, true);
+// 수정 중인 종이 밖을 누르면 종이·메모칩 칸이 닫힘
+document.addEventListener('pointerdown', (e) => {
+  const paper = $('#paperPanel');
+  if (!paper.hidden && !paper.contains(e.target) && !e.target.closest('#recPaperBtn')) paper.hidden = true;
+  const cs = $('#chipStylePanel');
+  if (!cs.hidden && !cs.contains(e.target) && !e.target.closest('#recChipStyle') && !e.target.closest('.note.editing')) cs.hidden = true;
+});
+
 // 이모티콘 칸 바깥을 누르면 닫힘 (종이 위 스티커를 옮길 때는 열어 둠)
 document.addEventListener('pointerdown', (e) => {
   const pan = $('#emojiPanel');
@@ -1859,7 +1957,8 @@ $('#recColors').innerHTML = PEN_PALETTE.map(([c, name]) =>
 function syncToolbar() {
   // 기록을 쓰거나 고칠 때만 도구 모음이 보임
   $('#recToolbar').hidden = !editingNote();
-  if (!editingNote()) { $('#recPalette').hidden = true; $('#emojiPanel').hidden = true; }
+  if (!editingNote()) TOOL_PANELS.forEach((sel) => { $(sel).hidden = true; });
+  markSelChip();
   document.querySelectorAll('#recToolbar [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === rec.tool));
   // 지금 색: 툴바 버튼의 동그라미 + 팔레트에서 표시
   $('#recColorCur').style.background = rec.color;
@@ -1972,6 +2071,8 @@ $('#recToolbar').addEventListener('click', (e) => {
   if (e.target.closest('#recChip')) { addChip(); return; }
   if (e.target.closest('#recPhoto')) { $('#recPhotoFile').click(); return; }
   if (e.target.closest('#recEmoji')) { toggleEmojiPanel(); return; }
+  if (e.target.closest('#recPaperBtn')) { renderPaperPanel(); openToolPanel($('#paperPanel'), $('#recPaperBtn')); return; }
+  if (e.target.closest('#recChipStyle')) { renderChipStylePanel(); openToolPanel($('#chipStylePanel'), $('#recChipStyle')); return; }
   if (e.target.closest('#recUndo')) undoNote();
 });
 $('#recPhotoFile').addEventListener('change', (e) => {
@@ -2057,9 +2158,10 @@ recBody.addEventListener('focusout', (e) => {
 
 /* ---------- 노트: 버튼 ---------- */
 recBody.addEventListener('click', (e) => {
+  // 새 기록: 먼저 종이(메모장·스케치북·줄눈 일기장)를 고름
   if (e.target.closest('#recNew')) {
-    if (rec.editId) finishEdit(true);
-    startEdit(newNote(view.recDate), true);
+    document.querySelectorAll('.paper-choice').forEach((b) => b.classList.toggle('on', b.dataset.paper === rec.lastPaper));
+    $('#paperModal').showModal();
     return;
   }
   const el = e.target.closest('.note');
@@ -2164,6 +2266,28 @@ recBody.addEventListener('click', (e) => {
 });
 $('#photoModal').addEventListener('click', (e) => { if (e.target.id !== 'photoModalImg') $('#photoModal').close(); });
 
+// 종이 고르기 → 그 종이로 새 기록 시작 (고른 종이는 다음에도 먼저 표시)
+rec.lastPaper = 'memo';
+$('#paperChoices').addEventListener('click', (e) => {
+  const choice = e.target.closest('.paper-choice');
+  if (!choice) return;
+  $('#paperModal').close();
+  rec.lastPaper = choice.dataset.paper;
+  if (rec.editId) finishEdit(true);
+  startEdit(newNote(view.recDate, choice.dataset.paper), true);
+});
+// 수정 중에 종이 바꾸기 (취소하면 원래 종이로 돌아감)
+recBody.addEventListener('change', (e) => {
+  const sel = e.target.closest('.paper-select');
+  if (!sel) return;
+  const el = sel.closest('.note');
+  const n = noteById(el.dataset.id);
+  el.classList.remove(`paper-${n.paper}`);
+  n.paper = sel.value;
+  el.classList.add(`paper-${n.paper}`);
+  saveData();
+});
+
 function addChip() {
   const n = editingNote();
   if (!n) return;
@@ -2180,6 +2304,7 @@ function addChip() {
   const c = { id: newId(), x: round1(x), y: round1(y + (n.chips.length % 4) * 16), text: '',
     bg: rec.chipBg || '#faeeda', shape: rec.chipShape || 'note', w: CHIP_W }; // 처음엔 노랑 메모지
   n.chips.push(c);
+  rec.selChip = c.id; // 새로 붙인 메모칩이 '고른 메모칩'
   saveData();
   layoutNote(n);
   refreshRecCount();

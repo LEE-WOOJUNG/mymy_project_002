@@ -97,6 +97,8 @@
       <div class="rec-main">
         <!-- 도구 모음 (기록을 쓰거나 수정할 때만 보임) -->
         <div class="rec-toolbar" id="recToolbar" hidden>
+          <button type="button" class="rt-btn rt-paper" id="recPaperBtn" title="종이 바꾸기">📄 종이</button>
+          <span class="rt-sep"></span>
           <button type="button" class="rt-btn on" data-tool="text" title="글쓰기">T</button>
           <button type="button" class="rt-btn" data-tool="pen" title="펜">✏️</button>
           <button type="button" class="rt-btn" data-tool="highlighter" title="형광펜">🖍️</button>
@@ -117,7 +119,7 @@
           <span class="rt-sep"></span>
           <button type="button" class="rt-btn rt-colorbtn" id="recColorBtn" title="글씨·그림 색 고르기"><span class="rt-cur" id="recColorCur"></span>▾</button>
           <span class="rt-sep"></span>
-          <button type="button" class="rt-btn rt-chip" id="recChip" title="메모칩 붙이기">🗒️ 메모칩</button>
+          <button type="button" class="rt-btn rt-chip" id="recChip" title="메모칩 붙이기">🗒️ 메모칩</button><button type="button" class="rt-btn rt-chip rt-chip-style" id="recChipStyle" title="메모칩 색·모양 바꾸기">▾</button>
           <button type="button" class="rt-btn rt-photo" id="recPhoto" title="사진 첨부">🖼️ 사진</button>
           <button type="button" class="rt-btn rt-emoji" id="recEmoji" title="이모티콘 넣기">😊 이모티콘</button>
           <input type="file" id="recPhotoFile" accept="image/*" multiple hidden />
@@ -128,6 +130,21 @@
         <div class="rt-palette" id="recPalette" hidden>
           <div class="rt-pal-grid" id="recColors"></div>
           <label class="rt-pal-custom"><span class="rt-cur" id="recCustomCur"></span>다른 색 고르기<input type="color" id="recColorPick" /></label>
+        </div>
+        <!-- 수정 중 종이 바꾸기 -->
+        <div class="tool-panel paper-panel" id="paperPanel" hidden>
+          <div class="tp-title">종이 바꾸기</div>
+          <div class="paper-choices mini" id="paperPanelChoices">
+            <button type="button" class="paper-choice" data-paper="memo"><span class="pc-thumb paper-memo"></span><b>메모장</b></button>
+            <button type="button" class="paper-choice" data-paper="sketch"><span class="pc-thumb paper-sketch"></span><b>스케치북</b></button>
+            <button type="button" class="paper-choice" data-paper="grid"><span class="pc-thumb paper-grid"></span><b>줄눈 일기장</b></button>
+          </div>
+        </div>
+        <!-- 메모칩 색·모양 -->
+        <div class="tool-panel chipstyle-panel" id="chipStylePanel" hidden>
+          <div class="tp-title">메모칩 색·모양 <span class="tp-hint" id="chipStyleHint"></span></div>
+          <div class="cp-row cp-colors" id="chipStyleColors"></div>
+          <div class="cp-row" id="chipStyleShapes"></div>
         </div>
         <!-- 이모티콘 고르는 칸 -->
         <div class="emoji-panel" id="emojiPanel" hidden>
@@ -337,6 +354,25 @@
         </button>
         <input type="file" id="importFile" hidden />
       </div>
+    </div>
+  </dialog>
+
+  <!-- 새 기록: 종이 고르기 -->
+  <dialog class="modal modal-small paper-modal" id="paperModal">
+    <div class="modal-head">
+      <h3>어떤 종이에 쓸까요?</h3>
+      <button type="button" class="icon-btn" data-close aria-label="닫기">✕</button>
+    </div>
+    <div class="paper-choices" id="paperChoices">
+      <button type="button" class="paper-choice" data-paper="memo">
+        <span class="pc-thumb paper-memo"></span><b>메모장</b><span>줄 노트 + 빨간 여백선</span>
+      </button>
+      <button type="button" class="paper-choice" data-paper="sketch">
+        <span class="pc-thumb paper-sketch"></span><b>스케치북</b><span>하얀 종이, 그림일기용</span>
+      </button>
+      <button type="button" class="paper-choice" data-paper="grid">
+        <span class="pc-thumb paper-grid"></span><b>줄눈 일기장</b><span>하얀 종이 + 점선 가로줄</span>
+      </button>
     </div>
   </dialog>
 

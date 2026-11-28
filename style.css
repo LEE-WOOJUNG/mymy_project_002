@@ -1005,3 +1005,86 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .sticker-del, .photo-del { width: 24px; height: 24px; }
   .emoji-panel { width: calc(100% - 16px); }
 }
+
+/* ---------- 기록: 종이 디자인 3가지 ---------- */
+/* 스케치북(그림일기): 하얀 종이 + 위쪽 스프링 구멍, 줄 없음 */
+.note.paper-sketch { background: #fff; }
+.note.paper-sketch .note-head {
+  padding-top: 26px; padding-left: 20px; border-bottom: 1px solid #ecebe6;
+  background: radial-gradient(circle at 12px 10px, #fff 3.5px, #c9c6bd 4.5px, transparent 5.5px) repeat-x 6px 0 / 26px 20px, #fbfbf9;
+}
+.note.paper-sketch .note-tags { padding-left: 20px; border-bottom-color: #ecebe6; }
+.note.paper-sketch .note-paper { background: #fff; }
+.note.paper-sketch .note-text { padding-left: 20px; }
+.note.paper-sketch .note-head::before, .note.paper-sketch .note-paper::before, .note.paper-sketch .note-tags::before { display: none; }
+
+/* 줄눈 일기장: 하얀 종이 + 애쉬그레이 점선 가로줄 (줄 간격 = 글 한 줄 높이) */
+.note.paper-grid { background: #fff; }
+.note.paper-grid .note-head { padding-left: 20px; border-bottom: 1.5px solid #b2beb5; background: #fff; }
+.note.paper-grid .note-tags { padding-left: 20px; border-bottom: 1px dashed #b2beb5; }
+.note.paper-grid .note-paper {
+  background-color: #fff;
+  /* 위: 하얀 틈으로 줄을 끊어 점선처럼 / 아래: 애쉬그레이 가로줄 */
+  background-image: linear-gradient(90deg, #fff 50%, transparent 50%),
+    repeating-linear-gradient(to bottom, transparent 0, transparent 27px, #b2beb5 27px, #b2beb5 28px);
+  background-size: 7px 100%, 100% 100%;
+  background-position: 0 0, 0 10px;
+}
+.note.paper-grid .note-text { padding-left: 20px; }
+.note.paper-grid .note-head::before, .note.paper-grid .note-paper::before, .note.paper-grid .note-tags::before { display: none; }
+
+/* 수정할 때 종이 바꾸기 */
+.note-paper-pick { flex: 1.2; display: flex; align-items: center; justify-content: center; gap: 6px; border-left: 1px dashed var(--line); font-size: 12px; color: var(--text-muted); }
+.paper-select { height: 26px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font: inherit; font-size: 12px; color: var(--text); }
+
+/* 새 기록: 종이 고르는 창 */
+.paper-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 6px 20px 20px; }
+.paper-choice {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px;
+  border: 1.5px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; font: inherit; color: var(--text);
+}
+.paper-choice:hover { border-color: #afa9ec; background: #faf9ff; }
+.paper-choice.on { border-color: #7f77dd; box-shadow: 0 0 0 2px #eeedfe; }
+.paper-choice b { font-size: 13px; }
+.paper-choice > span:last-child { font-size: 11px; color: var(--text-muted); text-align: center; line-height: 1.35; }
+.pc-thumb { display: block; width: 100%; height: 76px; margin-bottom: 4px; border: 1px solid var(--line); border-radius: 6px; }
+.pc-thumb.paper-memo {
+  background: linear-gradient(90deg, transparent 13px, #f09595 13px, #f09595 14.5px, transparent 14.5px),
+    repeating-linear-gradient(to bottom, #fffdf8 0, #fffdf8 11px, #ebe5d6 11px, #ebe5d6 12px);
+}
+.pc-thumb.paper-sketch { background: radial-gradient(circle at 6px 6px, #fff 2px, #c9c6bd 2.8px, transparent 3.4px) repeat-x 3px 0 / 13px 12px, #fff; }
+.pc-thumb.paper-grid {
+  background-color: #fff;
+  background-image: linear-gradient(90deg, #fff 50%, transparent 50%),
+    repeating-linear-gradient(to bottom, transparent 0, transparent 11px, #b2beb5 11px, #b2beb5 12px);
+  background-size: 5px 100%, 100% 100%;
+}
+@media (max-width: 640px) {
+  .note.paper-sketch .note-head, .note.paper-grid .note-head,
+  .note.paper-sketch .note-tags, .note.paper-grid .note-tags,
+  .note.paper-sketch .note-text, .note.paper-grid .note-text { padding-left: 14px; }
+  .paper-choices { gap: 6px; padding: 4px 12px 16px; }
+  .note-foot { flex-wrap: wrap; }
+  .note-paper-pick { flex-basis: 100%; border-left: none; border-top: 1px dashed var(--line); padding: 4px; }
+}
+
+/* ---------- 기록: 도구 모음의 종이 · 메모칩 스타일 칸 ---------- */
+.rt-paper { background: #f1efe8; color: #444441; }
+.rt-paper:hover { background: #e3e0d6; }
+.rt-chip-style { min-width: 22px; padding: 0 4px; margin-left: -2px; border-left: 1px solid rgba(99, 56, 6, .2); border-radius: 0 6px 6px 0; }
+#recChip { border-radius: 6px 0 0 6px; }
+.tool-panel {
+  position: absolute; z-index: 20; box-sizing: border-box; padding: 10px;
+  border: 1px solid var(--line-strong); border-radius: 12px; background: #fff; box-shadow: 0 8px 22px rgba(0, 0, 0, .16);
+}
+.tool-panel[hidden] { display: none; }
+.tp-title { font-size: 12px; font-weight: 700; color: var(--text-sub); margin-bottom: 8px; }
+.tp-hint { font-weight: 400; color: var(--text-muted); }
+.paper-panel { width: 300px; max-width: calc(100% - 16px); }
+.paper-choices.mini { padding: 0; gap: 6px; }
+.paper-choices.mini .paper-choice { padding: 6px 4px; }
+.paper-choices.mini .pc-thumb { height: 48px; }
+.chipstyle-panel { width: 290px; max-width: calc(100% - 16px); display: flex; flex-direction: column; gap: 6px; }
+.chipstyle-panel .tp-title { margin-bottom: 2px; line-height: 1.4; }
+/* 고른 메모칩 표시 */
+.note.editing .chip.sel { outline: 2px solid #7f77dd; outline-offset: 2px; }
