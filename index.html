@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>My Page</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,500;6..96,700&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -20,11 +23,13 @@
 
   <!-- 큰 카테고리바: 캘린더 / 원단 목표 -->
   <nav class="main-tabs" role="tablist">
-    <button type="button" class="main-tab active" data-section="calendar" role="tab">📅 캘린더</button>
-    <button type="button" class="main-tab" data-section="goals" role="tab">🎯 원단 목표</button>
-    <button type="button" class="main-tab" data-section="records" role="tab">📝 기록</button>
+    <button type="button" class="main-tab active" data-section="calendar" role="tab" style="--tab:#98d4bb">캘린더</button>
+    <button type="button" class="main-tab" data-section="goals" role="tab" style="--tab:#c7b8ea">원단 목표</button>
+    <button type="button" class="main-tab" data-section="records" role="tab" style="--tab:#f4b8c5">기록</button>
   </nav>
 
+  <!-- 노트 종이 (왼쪽 바인더 구멍) -->
+  <div class="paper" id="paper">
   <!-- ===== 캘린더 ===== -->
   <div class="section-view" id="calendarView">
   <!-- 작은 카테고리바: 나의 / 강의 / 개인 일정 -->
@@ -42,7 +47,7 @@
       <button type="button" class="icon-btn" id="nextBtn" aria-label="다음 달">›</button>
       <button type="button" class="btn btn-small" id="todayBtn">오늘</button>
     </div>
-    <p class="hint" id="tabHint">날짜를 누르면 일정을 추가할 수 있어요. 주 오른쪽 ▼를 누르면 상세 일정이 펼쳐져요.</p>
+    <p class="hint" id="tabHint">날짜를 누르면 일정을 추가할 수 있어요.</p>
   </div>
 
   <!-- 월간 메모 (달마다 따로 저장, 한 줄씩 추가) -->
@@ -57,11 +62,17 @@
     </div>
   </section>
 
-  <!-- 캘린더 -->
+  <!-- 캘린더 (아래에 주차별 메모) -->
   <main class="calendar">
     <div class="dow-row" id="dowRow"></div>
     <div class="weeks" id="weeks"></div>
   </main>
+
+  <!-- 주간 메모: 1주차, 2주차 … -->
+  <section class="week-memos">
+    <h3 class="wm-title" id="weekMemoTitle">주간 메모</h3>
+    <div class="wm-list" id="weekMemoList"></div>
+  </section>
   </div>
 
   <!-- ===== 원단 목표 (연도별) ===== -->
@@ -246,6 +257,7 @@
       </div>
     </div>
   </div>
+  </div><!-- /paper -->
 
   <!-- 일정 추가/수정 창 -->
   <dialog class="modal" id="eventModal">

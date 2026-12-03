@@ -1291,3 +1291,219 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .mp-memo-bar button { opacity: 1; }
   .mp-memo-size { width: 26px; height: 26px; }
 }
+
+/* =========================================================
+   노트북 탭 테마 (designmd.app 'Notebook Tabs' 참고)
+   어두운 바깥 + 크림색 종이 + 파스텔 색 탭 + 바인더 구멍
+   ========================================================= */
+:root {
+  --nb-outer: #2d2d2d;
+  --nb-paper: #f8f6f1;
+  --nb-ink: #1a1a1a;
+  --nb-mint: #98d4bb;
+  --nb-lavender: #c7b8ea;
+  --nb-pink: #f4b8c5;
+  --nb-sky: #a8d8ea;
+  --nb-cream: #ffe6a7;
+  --nb-line: #e6e0d2;
+  --nb-serif: 'Bodoni Moda', 'Noto Serif KR', 'Nanum Myeongjo', serif;
+  --text: #1f1f1d;
+  --accent: #2d2d2d;
+  --line: #e6e1d5;
+  --line-strong: #d6d0c2;
+  --bg-soft: #f3f0e8;
+}
+body {
+  background: var(--nb-outer);
+  font-family: 'DM Sans', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+}
+
+/* 상단: 어두운 바탕 위 크림색 글씨 */
+.app-header { padding: 16px 24px 12px; color: var(--nb-paper); }
+.app-title { font-family: var(--nb-serif); font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
+.app-title input:hover { background: rgba(255, 255, 255, .06); }
+.app-title input:focus { background: rgba(255, 255, 255, .1); border-color: var(--nb-mint); }
+.app-header .btn {
+  background: transparent; color: var(--nb-paper); border: 1.5px solid rgba(248, 246, 241, .28); border-radius: 8px;
+  transition: background .2s, border-color .2s, transform .1s;
+}
+.app-header .btn:hover { background: rgba(248, 246, 241, .08); border-color: rgba(248, 246, 241, .5); }
+.app-header .btn-primary { background: var(--nb-mint); border-color: var(--nb-mint); color: var(--nb-ink); font-weight: 600; }
+.app-header .btn-primary:hover { background: #86c9ad; border-color: #86c9ad; }
+.app-header .btn:active { transform: translateY(1px); }
+
+/* 큰 카테고리바: 종이 위쪽에 꽂힌 색 인덱스 탭 */
+.main-tabs {
+  position: relative; z-index: 2; gap: 4px; padding: 0 24px 0 54px; border-bottom: none;
+}
+.main-tab {
+  margin: 0; padding: 9px 20px 8px; border: none; border-radius: 10px 10px 0 0;
+  background: color-mix(in srgb, var(--tab) 55%, var(--nb-outer));
+  color: rgba(26, 26, 26, .72); font-size: 14px; font-weight: 600; letter-spacing: .01em;
+  transform: translateY(4px); transition: transform .2s ease, background .2s ease;
+}
+.main-tab:hover { color: var(--nb-ink); transform: translateY(1px); background: color-mix(in srgb, var(--tab) 80%, var(--nb-outer)); }
+.main-tab.active {
+  background: var(--tab); color: var(--nb-ink); font-weight: 700; transform: none;
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, .18);
+}
+
+/* 종이 */
+.paper {
+  --tab: var(--nb-mint);
+  position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
+  margin: 0 20px 20px; padding-left: 34px;
+  background:
+    radial-gradient(circle at 17px 34px, var(--nb-outer) 0 5px, #cfc9bc 5.5px 7px, transparent 7.5px) left top / 34px 64px repeat-y,
+    linear-gradient(90deg, transparent 33px, rgba(0, 0, 0, .05) 33px 34px, transparent 34px),
+    var(--nb-paper);
+  border-top: 5px solid var(--tab);
+  border-radius: 0 10px 10px 10px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, .25);
+  overflow: hidden;
+}
+body:has(.main-tab.active[data-section="goals"]) .paper { --tab: var(--nb-lavender); }
+body:has(.main-tab.active[data-section="records"]) .paper { --tab: var(--nb-pink); }
+.paper > .section-view:not([hidden]) { animation: nb-page .3s ease-out; }
+@keyframes nb-page { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* 작은 카테고리바 · 버튼 */
+.tab, .year-tab, .rec-tab { background: #fff; border-color: var(--nb-line); color: #5a574f; transition: background .2s, color .2s; }
+.tab:hover, .year-tab:hover, .rec-tab:hover { background: #f1ede3; }
+.tab.active, .year-tab.active, .rec-tab.active { background: var(--nb-outer); border-color: var(--nb-outer); color: var(--nb-paper); }
+.paper .btn { border-radius: 8px; }
+.paper .btn-primary { background: var(--nb-outer); border-color: var(--nb-outer); color: var(--nb-paper); }
+.paper .btn-primary:hover { background: #3d3d3d; }
+
+/* 월 제목: 세리프 */
+.month-title { font-family: var(--nb-serif); font-size: 24px; font-weight: 700; letter-spacing: .01em; min-width: 110px; }
+
+/* 월간 메모 */
+.month-memo { background: #fff; border-color: var(--nb-line); border-radius: 8px; box-shadow: 0 2px 12px rgba(0, 0, 0, .04); }
+.month-memo-label { background: var(--nb-cream); border-right-color: var(--nb-line); color: #6b5a2c; font-family: var(--nb-serif); }
+
+/* ===== 캘린더: 흰 카드 ===== */
+.calendar {
+  background: #fff; border-color: var(--nb-line); border-radius: 10px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, .06);
+}
+.dow-row, .week { grid-template-columns: repeat(7, minmax(0, 1fr)) var(--week-toggle); }
+.dow-row { background: #f4f1e9; border-bottom-color: var(--nb-line); }
+.dow { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: #77736a; }
+.week { border-bottom-color: var(--nb-line); }
+.week.expanded { background: #fbf9f3; box-shadow: inset 3px 0 0 var(--nb-mint); }
+.day { border-right-color: #efebe1; }
+.day:hover { background: #faf8f2; }
+.day.other { background: #fbfaf6; }
+.num { font-weight: 500; font-variant-numeric: tabular-nums; }
+.day.today .num { background: var(--nb-outer); color: var(--nb-paper) !important; }
+.week.expanded .week-toggle .arrow { background: var(--nb-outer); border-color: var(--nb-outer); }
+
+/* 일정 칩: 글자를 진하게, 바탕은 옅게 (읽기 쉽게) */
+.ev {
+  border-radius: 3px; font-weight: 500;
+  background: color-mix(in srgb, var(--c) 14%, #fff);
+  color: color-mix(in srgb, var(--c) 55%, #141414);
+}
+.ev:hover { background: color-mix(in srgb, var(--c) 24%, #fff); }
+
+/* 주간 메모: 그 주 아래 한 줄 */
+.memo-head { display: none; }
+.week-memo {
+  grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 8px;
+  padding: 4px 10px 5px; border-left: none; border-top: 1px dashed #e9e3d4;
+  background: #fdfcf8; cursor: text;
+}
+.week.expanded .week-memo { background: #f8f5ec; }
+.wm-tag {
+  flex: none; margin-top: 3px; padding: 1px 7px; border-radius: 999px;
+  background: #f1ede3; color: #8f8a7d; font-size: 10px; font-weight: 600; letter-spacing: .02em;
+}
+.week-memo.has .wm-tag { background: var(--nb-cream); color: #6b5a2c; }
+.week-memo textarea {
+  display: block; flex: 1; min-height: 0; height: 22px; padding: 2px 0; overflow: hidden;
+  font-size: 12px; line-height: 1.5; color: #3a3833; background: transparent;
+}
+.week-memo textarea::placeholder { color: #bdb8ab; }
+.week-memo textarea:focus { background: transparent; box-shadow: none; }
+.week-memo:focus-within { background: #fff; box-shadow: inset 0 0 0 1.5px var(--nb-mint); }
+.week-memo .memo-open { display: none !important; }
+
+/* 원단 목표 · 기록 제목도 세리프 */
+.goal-page h2, .goal-title, .goal-title input { font-family: var(--nb-serif); }
+
+/* ===== 휴대폰 ===== */
+@media (max-width: 640px) {
+  :root { --week-toggle: 22px; }
+  .app-header { padding: 12px 12px 8px; }
+  .app-title { font-size: 19px; }
+  .app-header .btn { height: 30px; padding: 0 9px; font-size: 12px; }
+  .main-tabs { padding: 0 10px; gap: 3px; }
+  .main-tab { padding: 7px 12px 6px; font-size: 13px; }
+  .paper { margin: 0 6px 6px; padding-left: 0; background: var(--nb-paper); border-top-width: 4px; border-radius: 0 8px 8px 8px; }
+  .month-title { font-size: 20px; min-width: 90px; }
+  .calendar { margin: 0 4px 8px; border-radius: 8px; }
+  .dow { font-size: 10px; padding: 4px 0; }
+  .week { min-height: 74px; }
+  .day { padding: 2px 1px 2px; }
+  .day-head { min-height: 16px; }
+  .num { min-width: 16px; height: 16px; font-size: 10.5px; padding: 0 3px; }
+  /* 칩: 글씨는 작게, 대신 제목이 2줄까지 보이게 (잘림 줄이기) */
+  .ev { font-size: 9px; line-height: 1.3; letter-spacing: -0.03em; padding: 1px 2px; border-left-width: 2px; font-weight: 600; }
+  .ev.two-line { padding: 2px 2px; }
+  .ev.two-line .line1 { white-space: normal; }
+  .ev.two-line .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; word-break: break-all; }
+  .ev .line2 { font-size: 8.5px; font-weight: 500; letter-spacing: -0.02em; }
+  .more { font-size: 9px; padding-left: 2px; }
+  .ev.detail .t { font-size: 10px; }
+  .ev.detail .dl { font-size: 9px; }
+  .week-toggle { padding-top: 3px; }
+  .week-toggle .arrow { width: 18px; height: 18px; font-size: 8px; }
+  .week-memo { padding: 3px 6px 4px; gap: 6px; }
+  .week-memo textarea { display: block; font-size: 11px; height: 20px; }
+  .wm-tag { font-size: 9px; padding: 1px 6px; margin-top: 2px; }
+}
+
+/* ===== 접기/펼치기 없앰 + 주간 메모는 캘린더 아래 따로 ===== */
+#calendarView { overflow-y: auto; }
+#calendarView > * { flex-shrink: 0; } /* 화면 전체가 스크롤되니 칸들이 눌려 줄지 않게 */
+.calendar { flex: none; overflow: visible; }
+.weeks { overflow: visible; }
+.dow-row, .week { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.week { min-height: 92px; }
+.week:last-child .day { border-bottom: none; }
+.day:last-child { border-right: none; }
+.week-toggle, .week-memo { display: none !important; }
+
+.week-memos { margin: 4px 20px 24px; }
+.wm-title {
+  margin: 6px 2px 10px; font-family: var(--nb-serif); font-size: 18px; font-weight: 700; color: var(--nb-ink);
+}
+.wm-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.wm-card {
+  display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 8px;
+  background: #fff; border: 1px solid var(--nb-line); border-radius: 10px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, .04); cursor: text;
+  transition: box-shadow .2s, border-color .2s;
+}
+.wm-card.has { border-top: 3px solid var(--nb-cream); }
+.wm-card:focus-within { border-color: var(--nb-mint); box-shadow: 0 0 0 2px rgba(152, 212, 187, .35); }
+.wm-head { display: flex; align-items: baseline; gap: 8px; }
+.wm-head b { font-size: 13px; font-weight: 700; color: var(--nb-ink); }
+.wm-head span { font-size: 11px; color: #9a958a; font-variant-numeric: tabular-nums; }
+.wm-card textarea {
+  width: 100%; min-height: 22px; padding: 2px 0; overflow: hidden; resize: none;
+  border: none; outline: none; background: transparent;
+  font-size: 13px; line-height: 1.55; color: #3a3833;
+}
+.wm-card textarea::placeholder { color: #c3beb1; }
+
+@media (max-width: 640px) {
+  .week { min-height: 64px; }
+  .week-memos { margin: 2px 4px 14px; }
+  .wm-title { font-size: 16px; margin: 4px 4px 8px; }
+  .wm-list { grid-template-columns: 1fr; gap: 8px; }
+  .wm-card { padding: 8px 10px 6px; }
+  .wm-head b { font-size: 12px; }
+  .wm-card textarea { font-size: 12px; min-height: 20px; }
+}

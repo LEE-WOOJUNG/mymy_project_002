@@ -114,8 +114,8 @@ function render() {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === view.tab));
   $('#monthTitle').textContent = `${view.year}. ${pad(view.month + 1)}`;
   $('#tabHint').textContent = view.tab === 'personal'
-    ? '날짜를 누르면 바로 메모를 적을 수 있어요. 주 오른쪽 ▼를 누르면 상세 일정이 펼쳐져요.'
-    : '날짜를 누르면 일정을 추가할 수 있어요. 주 오른쪽 ▼를 누르면 상세 일정이 펼쳐져요.';
+    ? '날짜를 누르면 바로 메모를 적을 수 있어요.'
+    : '날짜를 누르면 일정을 추가할 수 있어요.';
   // 월간 메모: 보고 있는 달의 메모로 바꿔 끼움
   $('#monthMemoLabel').textContent = `${view.month + 1}월 메모`;
   renderMonthMemo();
@@ -125,9 +125,7 @@ const monthKey = () => `${view.year}-${pad(view.month + 1)}`;
 
 function renderDowRow() {
   $('#dowRow').innerHTML =
-    DOW.map((d, i) => `<div class="dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</div>`).join('') +
-    '<div class="dow memo-head">주간 메모</div>' +
-    '<div class="dow" aria-hidden="true"></div>';
+    DOW.map((d, i) => `<div class="dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</div>`).join('');
 }
 
 function renderCalendar() {
@@ -138,32 +136,37 @@ function renderCalendar() {
   const today = todayYmd();
 
   let html = '';
+  let memos = '';
   for (let w = 0; w < weekCount; w++) {
     const weekStart = addDays(gridStart, w * 7);
     const key = toYmd(weekStart);
-    const open = view.expanded.has(key);
 
-    html += `<div class="week ${open ? 'expanded' : ''}">`;
+    html += '<div class="week">';
     for (let i = 0; i < 7; i++) {
       const d = addDays(weekStart, i);
-      html += renderDay(d, open, today);
+      html += renderDay(d, today);
     }
-    const label = `${toYmd(weekStart).slice(5).replace('-', '/')}~${toYmd(addDays(weekStart, 6)).slice(5).replace('-', '/')}`;
-    // 주간 메모: PC는 바로 입력, 휴대폰은 📝를 눌러 입력 창에서
-    const memo = data.weekMemos[key] || '';
-    html += `<div class="week-memo">
-      <textarea data-memo="${key}" placeholder="이번 주 메모" aria-label="${label} 주간 메모">${esc(memo)}</textarea>
-      <button type="button" class="memo-open ${memo ? 'has' : ''}" data-memo-open="${key}" aria-label="${label} 주간 메모 ${memo ? '보기' : '쓰기'}">${memo ? '📝' : '+'}</button>
-    </div>`;
-    html += `<button type="button" class="week-toggle" data-week="${key}" aria-expanded="${open}"
-               title="${label} 상세 일정 ${open ? '접기' : '펼치기'}" aria-label="${label} 상세 일정 ${open ? '접기' : '펼치기'}">
-               <span class="arrow">${open ? '▲' : '▼'}</span></button>`;
     html += '</div>';
+    // 주간 메모: 캘린더 아래 'N주차 메모' 칸 (저장 열쇠는 그 주의 일요일 날짜라 예전 메모도 그대로)
+    const label = `${toYmd(weekStart).slice(5).replace('-', '/')} ~ ${toYmd(addDays(weekStart, 6)).slice(5).replace('-', '/')}`;
+    const memo = data.weekMemos[key] || '';
+    memos += `<label class="wm-card ${memo ? 'has' : ''}">
+      <span class="wm-head"><b>${w + 1}주차 메모</b><span>${label}</span></span>
+      <textarea data-memo="${key}" rows="1" placeholder="${w + 1}주차에 할 일, 기억할 것" aria-label="${w + 1}주차 메모 (${label})">${esc(memo)}</textarea>
+    </label>`;
   }
   $('#weeks').innerHTML = html;
+  $('#weekMemoTitle').textContent = `${view.month + 1}월 주간 메모`;
+  $('#weekMemoList').innerHTML = memos;
+  document.querySelectorAll('#weekMemoList textarea[data-memo]').forEach(fitMemo);
+}
+// 주간 메모 칸 높이를 글 줄 수에 맞춤
+function fitMemo(ta) {
+  ta.style.height = 'auto';
+  ta.style.height = `${ta.scrollHeight}px`;
 }
 
-function renderDay(d, open, today) {
+function renderDay(d, today) {
   const ds = toYmd(d);
   const dow = d.getDay();
   const holiday = HOLIDAYS[ds];
@@ -177,15 +180,8 @@ function renderDay(d, open, today) {
   ].filter(Boolean).join(' ');
 
   const events = eventsOn(ds);
-  let body = '';
-  if (open) {
-    body = events.length ? events.map(detailChip).join('') : '<span class="empty-day">일정 없음</span>';
-  } else {
-    // 접힌 주: 탭마다 정해진 개수까지만 (시간 순서는 유지)
-    const shown = events.slice(0, MAX_FOLDED[view.tab]);
-    body = shown.map(compactChip).join('');
-    if (events.length > shown.length) body += `<span class="more">+${events.length - shown.length}개 더보기</span>`;
-  }
+  // 접기/펼치기 없이 그 날 일정을 모두 보여 줌 (시간 순서)
+  const body = events.map(compactChip).join('');
 
   return `<div class="${cls}" data-date="${ds}">
     <div class="day-head"><span class="num">${d.getDate()}</span>${holiday ? `<span class="hol">${esc(holiday)}</span>` : ''}</div>
@@ -792,15 +788,6 @@ $('#importFile').addEventListener('change', (e) => {
 });
 
 $('#weeks').addEventListener('click', (e) => {
-  // '+n개 더보기'를 누르면 그 주를 펼침
-  const toggle = e.target.closest('.week-toggle') ||
-    (e.target.closest('.more') && e.target.closest('.week').querySelector('.week-toggle'));
-  if (toggle) {
-    const k = toggle.dataset.week;
-    view.expanded.has(k) ? view.expanded.delete(k) : view.expanded.add(k);
-    renderCalendar();
-    return;
-  }
   const chip = e.target.closest('.ev');
   const day = e.target.closest('.day');
   if (chip) { openEdit(chip.dataset.kind, chip.dataset.id, day.dataset.date); return; }
@@ -958,9 +945,12 @@ function setWeekMemo(key, text) {
   saveData();
 }
 // PC: 칸에 쓰는 즉시 저장
-$('#weeks').addEventListener('input', (e) => {
+$('#weekMemoList').addEventListener('input', (e) => {
   const ta = e.target.closest('textarea[data-memo]');
-  if (ta) setWeekMemo(ta.dataset.memo, ta.value);
+  if (!ta) return;
+  setWeekMemo(ta.dataset.memo, ta.value);
+  fitMemo(ta);
+  ta.closest('.wm-card').classList.toggle('has', !!ta.value.trim());
 });
 // 휴대폰: 입력 창으로
 let memoKey = null;
